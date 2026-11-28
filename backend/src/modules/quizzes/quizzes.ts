@@ -74,7 +74,7 @@ registerHandler('GENERATE_QUIZ', async (job: ProcessingJob) => {
   const out = await chatComplete({
     userId: job.userId,
     json: true,
-    maxTokens: 3500,
+    maxTokens: Math.min(3500, 500 + p.count * 250), // reserve only what the answer can need: quota is counted on it
     messages: [
       {
         role: 'system',
@@ -111,7 +111,7 @@ registerHandler('GENERATE_FLASHCARDS', async (job: ProcessingJob) => {
   const out = await chatComplete({
     userId: job.userId,
     json: true,
-    maxTokens: 2000,
+    maxTokens: Math.min(2500, 300 + p.count * 90),
     messages: [
       {
         role: 'system',

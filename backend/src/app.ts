@@ -10,6 +10,8 @@ import swaggerUi from 'swagger-ui-express';
 import { ZodError } from 'zod';
 import { env, isProd, isTest } from './config/env.js';
 import { HttpError, logger, prisma } from './shared/core.js';
+import { QuotaDeferred } from './modules/ai/limiter.js';
+import { aiRouter } from './modules/ai/routes.js';
 import { adminRouter } from './modules/admin/admin.js';
 import { authRouter, csrfGuard, loadUser, requireAuth } from './modules/auth/auth.js';
 import { chatRouter } from './modules/chat/chat.js';
@@ -73,7 +75,7 @@ export function createApp() {
   app.use('/api/recordings', recordingsRouter);
   app.use('/api/folders', foldersRouter);
   app.use('/api/dashboard', dashboardRouter);
-  app.use('/api', documentsRouter, quizzesRouter, chatRouter, searchRouter, exportsRouter, integrationsRouter);
+  app.use('/api', aiRouter, documentsRouter, quizzesRouter, chatRouter, searchRouter, exportsRouter, integrationsRouter);
   app.use('/api', (_req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route inconnue' } }));
 
   // Compiled frontend, served by the same service (single Render web service).
@@ -87,6 +89,7 @@ export function createApp() {
   }
 
   const onError: ErrorRequestHandler = (err, req, res, _next) => {
+    if (err instanceof QuotaDeferred) return void res.status(429).json({ error: { code: 'AI_QUOTA', message: err.message, details: { until: err.until } } });
     if (err instanceof HttpError) return void res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
     if (err instanceof ZodError) return void res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Données invalides' } });
     const code = (err as { code?: string }).code;

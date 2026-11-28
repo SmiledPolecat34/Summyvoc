@@ -69,20 +69,23 @@ describe('import → transcription', () => {
     expect(scratchFiles(rec.id).length).toBeGreaterThanOrEqual(0);
   });
 
-  it('découpe les enregistrements longs en segments en rebasant les horodatages', async () => {
-    // 11 minutes => 2 pieces of ≤10 min, the 2nd piece starts at 600 s.
+  it('découpe les enregistrements longs en segments de 4 min en rebasant les horodatages', async () => {
+    // 11 minutes => 3 pieces (240 s, 240 s, 180 s): piece k starts at k * 240 s.
     const res = await importFile(alice, makeMedia('mp3', 660), { title: 'Longue réunion' });
     await drainQueue(120_000);
     const id = res.body.recording.id as string;
     const segs = (await alice.get(`/api/recordings/${id}/transcript`)).body.segments as { startSec: number }[];
-    expect(segs).toHaveLength(4);
-    // Regression: the language detected on piece 1 ("french") must be sent to piece 2 as an ISO code, which Groq requires.
-    const langs = fetchLog.filter((f) => f.url.includes('audio/transcriptions')).slice(-2).map((f) => (f.body as FormData).get('language'));
-    expect(langs[1]).toBe('fr');
-    expect(segs[2]!.startSec).toBeGreaterThanOrEqual(599.9);
-    expect(segs[2]!.startSec).toBeLessThanOrEqual(600.1);
+    expect(segs).toHaveLength(6);
+    expect(segs[2]!.startSec).toBeGreaterThanOrEqual(239.9);
+    expect(segs[2]!.startSec).toBeLessThanOrEqual(240.1);
+    expect(segs[4]!.startSec).toBeGreaterThanOrEqual(479.9);
+    expect(segs[4]!.startSec).toBeLessThanOrEqual(480.1);
     const sorted = [...segs].sort((a, b) => a.startSec - b.startSec);
     expect(sorted).toEqual(segs);
+    // Regression: the language detected on piece 1 ("french") must be sent to the next pieces as an ISO code.
+    const langs = fetchLog.filter((f) => f.url.includes('audio/transcriptions')).slice(-3).map((f) => (f.body as FormData).get('language'));
+    expect(langs[1]).toBe('fr');
+    expect(langs[2]).toBe('fr');
   }, 180_000);
 
   it('enregistrement en direct : chunks progressifs, reprise idempotente, finalisation', async () => {

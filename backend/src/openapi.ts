@@ -20,6 +20,8 @@ const OPS: Op[] = [
   ['post', '/recordings/{id}/finalize', 'Recordings', 'Terminer et lancer la transcription'],
   ['post', '/recordings/{id}/cancel', 'Recordings', 'Annuler et supprimer'],
   ['post', '/recordings/import', 'Recordings', 'Importer un fichier audio/vidéo (multipart)'],
+  ['post', '/recordings/{id}/retry', 'Recordings', 'Relancer une transcription en échec ou en pause quota'],
+  ['get', '/ai/quotas', 'AI', 'Quotas du service d’IA : valeurs mesurées et estimations'],
   ['post', '/recordings/{id}/reimport', 'Recordings', 'Réattacher le fichier après perte du stockage temporaire'],
   ['get', '/recordings/{id}/transcript', 'Transcription', 'Segments horodatés'],
   ['patch', '/recordings/{id}/segments/{segmentId}', 'Transcription', 'Corriger un segment'],

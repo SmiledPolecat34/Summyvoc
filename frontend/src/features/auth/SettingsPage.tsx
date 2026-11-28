@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useTheme, useToast } from '../../hooks/core';
 import { Button, Dialog, Field, Input, PageHeader, Select } from '../../components/ui';
@@ -47,12 +48,13 @@ export default function SettingsPage() {
       <section className="mb-10">
         <h2 className="mb-3 font-semibold">Confidentialité</h2>
         <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
-          <li>L’audio est transmis à <strong className="text-ink">Groq</strong> (transcription), en segments compressés, puis supprimé du serveur Summyvoc. Aucun audio ni vidéo n’est conservé.</li>
-          <li>Le texte des transcriptions est envoyé à <strong className="text-ink">Groq</strong> pour les comptes rendus, fiches, quiz et chats.</li>
+          <li>L’audio est envoyé à l’IA le temps de la transcription, en segments compressés, puis supprimé du serveur. Aucun audio ni vidéo n’est conservé.</li>
+          <li>Le texte des transcriptions est envoyé à l’IA pour les comptes rendus, fiches, quiz et le chat.</li>
           <li>Si vous connectez <strong className="text-ink">Notion</strong>, les contenus que vous exportez lui sont envoyés. Le jeton est chiffré.</li>
           <li>Les administrateurs voient des statistiques d’usage, jamais le contenu de vos enregistrements.</li>
           <li>Informez toujours les participants avant d’enregistrer une conversation.</li>
         </ul>
+        <p className="mt-3 text-sm"><Link className="text-accent underline" to="/legal/privacy">Politique de confidentialité</Link> · <Link className="text-accent underline" to="/legal/terms">Conditions</Link> · <Link className="text-accent underline" to="/legal/recording">Information des participants</Link> · <Link className="text-accent underline" to="/legal/cookies">Cookies</Link></p>
       </section>
 
       <section>

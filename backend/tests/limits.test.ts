@@ -44,8 +44,13 @@ describe('taille des requêtes IA', () => {
     await post(agent, `/api/recordings/${recId}/flashcards/generate`, {});
     await drainQueue(30_000);
     await post(agent, '/api/chat/send', { recordingIds: [recId], message: 'phrase conversation' }).buffer(true).parse((r, cb) => { r.on('data', () => undefined); r.on('end', () => cb(null, '')); });
+    await drainQueue(60_000); // a job may still be sleeping briefly for a quota window
     const bodies = chatBodies();
-    expect(bodies.length).toBeGreaterThanOrEqual(3);
+    // With 8k tokens/min, a quiz and a chat in the same minute may legitimately be paused: what matters is that nothing FAILED
+    // and every request that was actually sent stayed within the size budget.
+    const jobs = await prisma.processingJob.findMany({ select: { status: true } });
+    expect(jobs.map((j) => j.status).filter((s) => s === 'FAILED' || s === 'CANCELED')).toEqual([]); // paused or running is fine, failed is not
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
     for (const b of bodies) {
       expect(userChars(b)).toBeLessThan(env.AI_MAX_INPUT_CHARS + 4000);
       expect(b.max_tokens ?? 4096).toBeLessThanOrEqual(3500);

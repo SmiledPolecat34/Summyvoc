@@ -37,11 +37,15 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
     throw new PermanentError('Le fichier audio temporaire n’existe plus (redémarrage du serveur). Réimportez le fichier pour relancer la transcription.', 'FILE_LOST');
   }
 
-  await prisma.recording.update({ where: { id: recordingId }, data: { status: 'PROCESSING' } });
+  await prisma.recording.update({ where: { id: recordingId }, data: { status: 'PROCESSING', metadata: {} } });
   const total = await probeDuration(payload.sourcePath);
-  await assertQuota(job.userId, 'audio', total / 60).catch((e) => {
-    throw new PermanentError((e as Error).message, 'QUOTA');
-  });
+  const alreadyDone = Number((job.result as { donePieces?: number } | null)?.donePieces ?? 0);
+  if (alreadyDone === 0) {
+    // The per-user daily allowance is checked once, when the work starts (not again on every resume).
+    await assertQuota(job.userId, 'audio', total / 60).catch((e) => {
+      throw new PermanentError((e as Error).message, 'QUOTA');
+    });
+  }
 
   const partsDir = join(recordingDir(recordingId), 'parts');
   let parts;

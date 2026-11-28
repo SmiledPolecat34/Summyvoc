@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Mic } from 'lucide-react';
 import { useAuth, errMsg } from '../../hooks/core';
 import { api } from '../../services/api';
@@ -42,6 +42,7 @@ export default function Login() {
         <Field label="Mot de passe"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <Button type="submit" variant="primary" loading={busy} className="w-full">Se connecter</Button>
+        <p className="pt-2 text-center text-xs text-muted"><Link to="/legal/privacy" className="hover:text-ink hover:underline">Confidentialité</Link> · <Link to="/legal/terms" className="hover:text-ink hover:underline">Conditions</Link> · <Link to="/legal/cookies" className="hover:text-ink hover:underline">Cookies</Link></p>
       </form>
     </div>
   );

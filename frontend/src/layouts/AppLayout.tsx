@@ -1,8 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, FileText, FolderClosed, GraduationCap, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
+import { BookOpen, CircleHelp, FileText, FolderClosed, GraduationCap, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
 import { useAuth, useHotkey, useTheme } from '../hooks/core';
 import { CommandPalette } from '../features/search/CommandPalette';
+import { Tutorial, TUTORIAL_EVENT } from '../features/help/Tutorial';
+import { hasConsented } from '../features/legal/consent';
+import { api } from '../services/api';
 
 const cx = (...a: (string | false)[]) => a.filter(Boolean).join(' ');
 
@@ -20,11 +23,12 @@ const NAV = [
   { to: '/favorites', label: 'Favoris', icon: Star },
   { to: '/folders', label: 'Dossiers', icon: FolderClosed },
   { to: '/integrations', label: 'Intégrations', icon: Plug },
+  { to: '/help', label: 'Aide et FAQ', icon: CircleHelp },
   { to: '/settings', label: 'Paramètres', icon: Settings },
 ] as const;
 
 export function AppLayout({ children }: { children: ReactNode }) {
-  const { me, logout } = useAuth();
+  const { me, logout, refresh } = useAuth();
   const { theme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -32,6 +36,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const loc = useLocation();
   useHotkey('ctrl+k', () => setPalette(true));
   const quota = me?.quota;
+  const prefs = me?.user.preferences as { tutorialDone?: boolean } | undefined;
+  // First visit (after consent): show the tutorial once. It can be reopened from Help at any time.
+  const [tutorial, setTutorial] = useState(() => Boolean(me) && hasConsented(me?.user.preferences) && !me?.user.mustChangePassword && !prefs?.tutorialDone);
+  useEffect(() => {
+    const open = () => setTutorial(true);
+    window.addEventListener(TUTORIAL_EVENT, open);
+    return () => window.removeEventListener(TUTORIAL_EVENT, open);
+  }, []);
+  const closeTutorial = useCallback(() => {
+    setTutorial(false);
+    if (!prefs?.tutorialDone) void api('/auth/preferences', { method: 'PATCH', body: { tutorialDone: true } }).then(() => refresh()).catch(() => undefined);
+  }, [prefs?.tutorialDone, refresh]);
 
   const link = (to: string, label: string, Icon: typeof Home, end?: boolean) => (
     <NavLink
@@ -93,6 +109,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </main>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      <Tutorial open={tutorial} onClose={closeTutorial} />
     </div>
   );
 }

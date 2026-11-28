@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import express, { Router } from 'express';
@@ -8,9 +9,9 @@ import {
   normalizeForSearch, updateRecordingSchema,
 } from '@summyvoc/shared';
 import { env } from '../../config/env.js';
-import { badRequest, conflict, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
+import { HttpError, badRequest, conflict, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
-import { enqueue } from '../jobs/queue.js';
+import { enqueue, kick, resumeNow } from '../jobs/queue.js';
 import { ensureRecordingDir, recordingDir, removeRecordingDir } from '../transcription/handler.js';
 
 export const recordingsRouter = Router();
@@ -53,7 +54,7 @@ recordingsRouter.get(
     const [items, total] = await Promise.all([
       prisma.recording.findMany({
         where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
-        include: { documents: { select: { type: true } }, jobs: { where: { status: { in: ['QUEUED', 'RUNNING'] } }, select: { progress: true, status: true }, take: 1 } },
+        include: { documents: { select: { type: true } }, jobs: { where: { status: { in: ['QUEUED', 'RUNNING', 'WAITING_QUOTA'] } }, select: { progress: true, status: true, runAfter: true }, take: 1 } },
       }),
       prisma.recording.count({ where }),
     ]);
@@ -80,7 +81,7 @@ recordingsRouter.get(
     const rec = await ownedRecording(req.user!.id, String(req.params.id));
     const [documents, jobs, exportsList, folder] = await Promise.all([
       prisma.document.findMany({ where: { recordingId: rec.id }, select: { id: true, type: true, kind: true, title: true, version: true, userEdited: true, updatedAt: true } }),
-      prisma.processingJob.findMany({ where: { recordingId: rec.id }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, type: true, status: true, progress: true, error: true, attempts: true, createdAt: true } }),
+      prisma.processingJob.findMany({ where: { recordingId: rec.id }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, type: true, status: true, progress: true, error: true, attempts: true, createdAt: true, runAfter: true } }),
       prisma.externalExport.findMany({ where: { recordingId: rec.id }, select: { provider: true, contentKind: true, url: true, status: true, syncedAt: true } }),
       rec.folderId ? prisma.folder.findUnique({ where: { id: rec.folderId }, select: { id: true, name: true, color: true } }) : null,
     ]);
@@ -210,6 +211,7 @@ const upload = multer({
 
 async function adoptFile(recordingId: string, file: Express.Multer.File) {
   const dir = await ensureRecordingDir(recordingId);
+  await rm(join(dir, 'parts'), { recursive: true, force: true }); // pieces of an older source must never be reused
   const dest = join(dir, `source${extname(file.filename)}`);
   await rename(file.path, dest);
   await rm(file.destination, { recursive: true, force: true });
@@ -255,6 +257,33 @@ recordingsRouter.post(
     const sourcePath = await adoptFile(rec.id, file);
     await prisma.recording.update({ where: { id: rec.id }, data: { status: 'UPLOADED', metadata: {} } });
     const job = await enqueue({ userId: req.user!.id, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath, language: rec.language } });
+    res.status(202).json({ job });
+  }),
+);
+
+/**
+ * "Relancer": a paused (quota) transcription resumes immediately; a failed one restarts from the first piece that was not
+ * transcribed yet (already saved segments are kept). If the temporary audio is gone, the user must re-import it.
+ */
+recordingsRouter.post(
+  '/:id/retry',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    if (rec.status === 'QUOTA_WAIT') {
+      const waiting = await prisma.processingJob.findFirst({ where: { recordingId: rec.id, status: 'WAITING_QUOTA' }, orderBy: { createdAt: 'desc' } });
+      if (waiting) await resumeNow(waiting.id);
+      return void res.status(202).json({ job: waiting });
+    }
+    if (rec.status !== 'FAILED') throw conflict('Seules les transcriptions en échec ou en pause peuvent être relancées');
+    const last = await prisma.processingJob.findFirst({ where: { recordingId: rec.id, type: 'TRANSCRIBE' }, orderBy: { createdAt: 'desc' } });
+    const payload = (last?.payload ?? {}) as { sourcePath?: string; language?: string | null };
+    if (!payload.sourcePath || !existsSync(payload.sourcePath)) {
+      throw new HttpError(409, 'Le fichier audio temporaire n’existe plus : réimportez-le pour relancer la transcription.', 'FILE_LOST');
+    }
+    const donePieces = Number((last?.result as { donePieces?: number } | null)?.donePieces ?? 0);
+    await prisma.recording.update({ where: { id: rec.id }, data: { status: 'UPLOADED', metadata: {} } });
+    const job = await prisma.processingJob.create({ data: { userId: req.user!.id, recordingId: rec.id, type: 'TRANSCRIBE', payload, result: { donePieces } } });
+    kick();
     res.status(202).json({ job });
   }),
 );
@@ -318,7 +347,7 @@ dashboardRouter.get(
       prisma.flashcard.count({ where: { userId, nextReviewAt: { lte: new Date() } } }),
       prisma.recording.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 6, select: { id: true, title: true, status: true, durationSec: true, createdAt: true, favorite: true, source: true } }),
       prisma.recording.findMany({ where: { userId, favorite: true }, orderBy: { updatedAt: 'desc' }, take: 6, select: { id: true, title: true, status: true, durationSec: true } }),
-      prisma.processingJob.findMany({ where: { userId, status: { in: ['QUEUED', 'RUNNING', 'FAILED'] } }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, type: true, status: true, progress: true, error: true, recordingId: true } }),
+      prisma.processingJob.findMany({ where: { userId, status: { in: ['QUEUED', 'RUNNING', 'WAITING_QUOTA', 'FAILED'] } }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, type: true, status: true, progress: true, error: true, recordingId: true, runAfter: true } }),
       prisma.integration.findMany({ where: { userId }, select: { provider: true, workspaceName: true, status: true } }),
       prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { limits: true } }),
       usageToday(userId),

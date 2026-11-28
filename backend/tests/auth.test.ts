@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { CONSENT_VERSION } from '@summyvoc/shared';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app, del, H, login, makeUser, PASSWORD, patch, post, prisma, resetDb } from './helpers.js';
 
@@ -70,6 +71,25 @@ describe('authentification', () => {
     expect((await post(a, '/api/auth/change-password', { currentPassword: 'faux', newPassword: 'Nouveau-Mot-De-Passe-1' })).status).toBe(401);
     expect((await post(a, '/api/auth/change-password', { currentPassword: PASSWORD, newPassword: 'Nouveau-Mot-De-Passe-1' })).status).toBe(204);
     expect(await prisma.session.count()).toBe(1);
+  });
+});
+
+describe('consentement et préférences', () => {
+  it('enregistre le consentement versionné et fusionne les préférences', async () => {
+    await makeUser('a@test.io');
+    const a = await login('a@test.io');
+    expect((await a.get('/api/auth/me')).body.user.preferences.consent).toBeUndefined();
+    expect((await post(a, '/api/auth/consent', { version: 'ancienne' })).status).toBe(400);
+    const ok = await post(a, '/api/auth/consent', { version: CONSENT_VERSION });
+    expect(ok.status).toBe(200);
+    expect((await patch(a, '/api/auth/preferences', { tutorialDone: true })).status).toBe(200);
+    const prefs = (await a.get('/api/auth/me')).body.user.preferences;
+    expect(prefs.consent.version).toBe(CONSENT_VERSION); // not overwritten by the preferences update
+    expect(prefs.tutorialDone).toBe(true);
+    expect((await patch(a, '/api/auth/preferences', { consent: { version: CONSENT_VERSION } })).body.preferences.consent.version).toBe(CONSENT_VERSION);
+    // unknown keys are ignored, not stored
+    await patch(a, '/api/auth/preferences', { isAdmin: true });
+    expect((await a.get('/api/auth/me')).body.user.preferences.isAdmin).toBeUndefined();
   });
 });
 

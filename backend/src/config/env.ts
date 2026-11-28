@@ -18,6 +18,15 @@ const schema = z.object({
   GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
   /** Max characters of source text per AI request. Free tiers cap tokens/request (~8k): keep the default unless your plan allows more. */
   AI_MAX_INPUT_CHARS: z.coerce.number().int().min(2000).max(200000).default(9000),
+  /** Comma-separated models tried when the primary model's quota window is exhausted (each model has its own quota). */
+  GROQ_TRANSCRIPTION_FALLBACKS: z.string().default('whisper-large-v3'),
+  GROQ_GENERATION_FALLBACKS: z.string().default('openai/gpt-oss-20b'),
+  /** Fraction of each provider limit we allow ourselves to use (safety margin). */
+  AI_LIMIT_MARGIN: z.coerce.number().min(0.3).max(1).default(0.85),
+  /** Optional JSON overriding per-model limits, e.g. {"openai/gpt-oss-120b":{"tpm":30000}} */
+  GROQ_LIMITS_JSON: z.string().optional(),
+  /** Audio is cut into pieces of this length (3-5 min keeps requests small and gives fine-grained resume). */
+  AUDIO_SEGMENT_SECONDS: z.coerce.number().int().min(60).max(600).default(240),
   GROQ_TRANSCRIPTION_MODEL: z.string().default('whisper-large-v3-turbo'),
   GROQ_GENERATION_MODEL: z.string().default('openai/gpt-oss-120b'),
   NOTION_CLIENT_ID: z.string().optional(),

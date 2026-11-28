@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './hooks/core';
 import { AppLayout } from './layouts/AppLayout';
 import { Skeleton } from './components/ui';
+import { hasConsented } from './features/legal/consent';
 
 const Login = lazy(() => import('./features/auth/Login'));
 const Dashboard = lazy(() => import('./features/dashboard/Dashboard'));
@@ -17,6 +18,9 @@ const FoldersPage = lazy(() => import('./features/dashboard/FoldersPage'));
 const IntegrationsPage = lazy(() => import('./features/integrations/IntegrationsPage'));
 const SettingsPage = lazy(() => import('./features/auth/SettingsPage'));
 const AdminPage = lazy(() => import('./features/admin/AdminPage'));
+const HelpPage = lazy(() => import('./features/help/HelpPage'));
+const LegalPage = lazy(() => import('./features/legal/LegalPage'));
+const ConsentPage = lazy(() => import('./features/legal/ConsentPage'));
 
 const Fallback = () => (
   <div className="space-y-3 p-8"><Skeleton className="h-6 w-48" /><Skeleton className="h-32 w-full" /><Skeleton className="h-32 w-full" /></div>
@@ -28,6 +32,9 @@ function Protected() {
   if (loading) return <Fallback />;
   if (!me) return <Navigate to="/login" replace />;
   if (me.user.mustChangePassword && loc.pathname !== '/settings') return <Navigate to="/settings" replace />;
+  // Gate order: temporary password -> acceptance of the terms/privacy/recording duties -> app (+ tutorial).
+  if (!hasConsented(me.user.preferences)) return loc.pathname === '/consent' ? <Suspense fallback={<Fallback />}><Outlet /></Suspense> : <Navigate to="/consent" replace />;
+  if (loc.pathname === '/consent') return <Navigate to="/" replace />;
   return <AppLayout><Suspense fallback={<Fallback />}><Outlet /></Suspense></AppLayout>;
 }
 
@@ -41,6 +48,7 @@ export function App() {
     <Suspense fallback={<Fallback />}>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/legal/:doc" element={<LegalPage />} />
         <Route element={<Protected />}>
           <Route index element={<Dashboard />} />
           <Route path="record" element={<RecordPage />} />
@@ -56,6 +64,8 @@ export function App() {
           <Route path="chat/:id" element={<ChatPage />} />
           <Route path="folders" element={<FoldersPage />} />
           <Route path="integrations" element={<IntegrationsPage />} />
+          <Route path="consent" element={<ConsentPage />} />
+          <Route path="help" element={<HelpPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route element={<AdminOnly />}>
             <Route path="admin" element={<AdminPage />} />

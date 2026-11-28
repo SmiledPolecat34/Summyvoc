@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { assertQuota, badRequest, conflict, h, notFound, parse, prisma, sha256 } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
-import { enqueue, PermanentError, registerHandler } from '../jobs/queue.js';
+import { enqueue, PermanentError, registerHandler, type JobContext } from '../jobs/queue.js';
 import { ownedRecording } from '../recordings/recordings.js';
 import { chatComplete } from '../transcription/groq.js';
 import { chunkLines, loadOwnedTranscripts, segmentsToPrompt } from './context.js';
@@ -78,7 +78,17 @@ Conserve les faits, décisions, actions (responsable/échéance), concepts et ho
 const CHUNK_CHARS = env.AI_MAX_INPUT_CHARS; // one request must fit the provider's tokens-per-request limit
 
 /** Map-reduce for long transcripts so we stay within free-tier token-per-minute limits. */
-async function buildSourceText(userId: string, recordingIds: string[]): Promise<string> {
+/** Runs an expensive AI step once per distinct input: a rerun after a quota pause reuses stored results. */
+async function memoized(ctx: JobContext | undefined, key: string, fn: () => Promise<string>): Promise<string> {
+  const k = sha256(key);
+  const hit = ctx?.memo.get(k);
+  if (hit !== undefined) return hit;
+  const v = await fn();
+  await ctx?.memo.set(k, v);
+  return v;
+}
+
+async function buildSourceText(userId: string, recordingIds: string[], ctx?: JobContext): Promise<string> {
   const { recs, segments } = await loadOwnedTranscripts(userId, recordingIds);
   if (segments.length === 0) throw new PermanentError('La transcription est vide.');
   const titles = new Map(recs.map((r) => [r.id, r.title]));
@@ -90,7 +100,8 @@ async function buildSourceText(userId: string, recordingIds: string[]): Promise<
     await assertQuota(userId, 'llm').catch((e) => {
       throw new PermanentError((e as Error).message, 'QUOTA');
     });
-    notes.push(await chatComplete({ userId, messages: [{ role: 'system', content: MAP_SYSTEM }, { role: 'user', content: `<transcript>\n${chunk}\n</transcript>` }], maxTokens: 1500 }));
+    notes.push(await memoized(ctx, `map:${chunk}`, () => chatComplete({ userId, messages: [{ role: 'system', content: MAP_SYSTEM }, { role: 'user', content: `<transcript>\n${chunk}\n</transcript>` }], maxTokens: 1500 })));
+    await ctx?.progress(10 + (notes.length / Math.max(1, Math.ceil(full.length / CHUNK_CHARS))) * 40);
   }
   // Hierarchical reduce: keep merging notes until the whole set fits in a single request.
   let level = notes;
@@ -100,7 +111,7 @@ async function buildSourceText(userId: string, recordingIds: string[]): Promise<
       await assertQuota(userId, 'llm').catch((e) => {
         throw new PermanentError((e as Error).message, 'QUOTA');
       });
-      merged.push(await chatComplete({ userId, messages: [{ role: 'system', content: REDUCE_SYSTEM }, { role: 'user', content: `<transcript>\n${batch}\n</transcript>` }], maxTokens: 1500 }));
+      merged.push(await memoized(ctx, `reduce:${batch}`, () => chatComplete({ userId, messages: [{ role: 'system', content: REDUCE_SYSTEM }, { role: 'user', content: `<transcript>\n${batch}\n</transcript>` }], maxTokens: 1500 })));
     }
     level = merged;
   }
@@ -144,7 +155,7 @@ registerHandler('GENERATE_DOCUMENT', async (job: ProcessingJob, ctx) => {
   });
 
   const existing = await prisma.document.findUnique({ where: { recordingId_type: { recordingId, type: p.type } } });
-  const source = await buildSourceText(job.userId, [recordingId]);
+  const source = await buildSourceText(job.userId, [recordingId], ctx);
   await ctx.progress(50);
 
   // --- Section regeneration: only the targeted section is replaced; the rest is untouched.

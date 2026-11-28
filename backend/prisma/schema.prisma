@@ -26,6 +26,7 @@ enum RecordingStatus {
   RECORDING
   UPLOADED
   PROCESSING
+  QUOTA_WAIT
   COMPLETED
   FAILED
 }
@@ -53,6 +54,7 @@ enum JobType {
 enum JobStatus {
   QUEUED
   RUNNING
+  WAITING_QUOTA
   COMPLETED
   FAILED
   CANCELED
@@ -339,4 +341,20 @@ model UsageLog {
 
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+/// Latest rate-limit figures actually reported by the AI provider (response headers / 429 bodies), per model.
+model ProviderRateInfo {
+  model                 String    @id
+  limitRequestsDay      Int?
+  remainingRequestsDay  Int?
+  limitTokensMinute     Int?
+  remainingTokensMinute Int?
+  resetRequestsAt       DateTime?
+  resetTokensAt         DateTime?
+  lastLimitHit          String?
+  lastError             String?
+  lastLimitAt           DateTime?
+  blockedUntil          DateTime?
+  observedAt            DateTime  @default(now())
 }

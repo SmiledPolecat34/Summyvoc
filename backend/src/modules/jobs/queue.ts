@@ -1,6 +1,7 @@
-import type { JobType, Prisma, ProcessingJob } from '@prisma/client';
+import { Prisma, type JobType, type ProcessingJob } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { HttpError, logger, prisma } from '../../shared/core.js';
+import { clearBlocks, QuotaDeferred } from '../ai/limiter.js';
 
 /** Errors that must not be retried (bad input, lost temp file, quota). */
 export class PermanentError extends Error {
@@ -10,7 +11,10 @@ export class PermanentError extends Error {
 }
 
 export interface JobContext {
-  progress(percent: number, result?: Prisma.InputJsonValue): Promise<void>;
+  /** Updates progress; `extra` keys are merged into the job's saved state (kept across retries and quota pauses). */
+  progress(percent: number, extra?: Record<string, Prisma.InputJsonValue>): Promise<void>;
+  /** Durable memo of expensive intermediate results (e.g. AI notes): a re-run after a quota pause does not pay twice. */
+  memo: { get(key: string): string | undefined; set(key: string, value: string): Promise<void> };
 }
 export type JobHandler = (job: ProcessingJob, ctx: JobContext) => Promise<Prisma.InputJsonValue | void>;
 
@@ -33,7 +37,7 @@ export async function enqueue(args: {
       userId: args.userId,
       type: args.type,
       recordingId: args.recordingId ?? null,
-      status: { in: ['QUEUED', 'RUNNING'] },
+      status: { in: ['QUEUED', 'RUNNING', 'WAITING_QUOTA'] },
       ...(args.dedupKey ? { payload: { path: ['dedupKey'], equals: args.dedupKey } } : {}),
     },
   });
@@ -49,12 +53,19 @@ let running = 0;
 let timer: NodeJS.Timeout | undefined;
 let stopped = false;
 
+/** SQL expression for "this instant" as a UTC `timestamp` - the representation Prisma uses for DateTime columns. */
+const utc = (d: Date) => Prisma.sql`(${d.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+
 async function claim(): Promise<ProcessingJob | null> {
+  // Columns are `timestamp without time zone` holding UTC. Comparing them with now() or with a timestamptz parameter makes
+  // PostgreSQL reinterpret them in the *session* time zone (a Europe/Paris database would fire delayed jobs an hour early),
+  // so the comparison is done explicitly in UTC.
+  const now = new Date();
   const rows = await prisma.$queryRaw<{ id: string }[]>`
-    UPDATE "ProcessingJob" SET status = 'RUNNING', "lockedAt" = now(), attempts = attempts + 1, "updatedAt" = now()
+    UPDATE "ProcessingJob" SET status = 'RUNNING', "lockedAt" = ${utc(now)}, attempts = attempts + 1, "updatedAt" = ${utc(now)}
     WHERE id = (
       SELECT id FROM "ProcessingJob"
-      WHERE status = 'QUEUED' AND "runAfter" <= now()
+      WHERE status IN ('QUEUED', 'WAITING_QUOTA') AND "runAfter" <= ${utc(now)}
       ORDER BY "createdAt" FOR UPDATE SKIP LOCKED LIMIT 1
     ) RETURNING id`;
   const id = rows[0]?.id;
@@ -63,12 +74,22 @@ async function claim(): Promise<ProcessingJob | null> {
 
 async function execute(job: ProcessingJob) {
   const handler = handlers.get(job.type);
+  const state: Record<string, Prisma.InputJsonValue> = { ...((job.result as Record<string, Prisma.InputJsonValue> | null) ?? {}) };
+  const memo: Record<string, string> = { ...((state.memo as Record<string, string> | undefined) ?? {}) };
   const ctx: JobContext = {
-    progress: async (percent, result) => {
+    progress: async (percent, extra) => {
+      Object.assign(state, extra ?? {});
       await prisma.processingJob.update({
         where: { id: job.id },
-        data: { progress: Math.min(99, Math.max(0, Math.round(percent))), lockedAt: new Date(), ...(result ? { result } : {}) },
+        data: { progress: Math.min(99, Math.max(0, Math.round(percent))), lockedAt: new Date(), result: { ...state, memo } },
       });
+    },
+    memo: {
+      get: (k) => memo[k],
+      set: async (k, v) => {
+        memo[k] = v;
+        await prisma.processingJob.update({ where: { id: job.id }, data: { lockedAt: new Date(), result: { ...state, memo } } });
+      },
     },
   };
   try {
@@ -80,6 +101,22 @@ async function execute(job: ProcessingJob) {
     });
     for (const fn of completionListeners) await fn(job).catch((e) => logger.warn({ err: (e as Error).message }, 'completion listener failed'));
   } catch (e) {
+    if (e instanceof QuotaDeferred) {
+      // Provider quota window is closed: pause until it reopens. Not a failure, no retry consumed, saved progress kept.
+      logger.info({ jobId: job.id, type: job.type, until: e.until.toISOString(), reason: e.reason }, 'job paused for AI quota');
+      // One transaction: the job and its recording always change state together (no half-paused state is ever visible).
+      const pauseJob = prisma.processingJob.update({
+        where: { id: job.id },
+        data: { status: 'WAITING_QUOTA', lockedAt: null, error: e.message, runAfter: e.until, attempts: { decrement: 1 }, result: { ...state, memo } },
+      });
+      if (job.type === 'TRANSCRIBE' && job.recordingId) {
+        await prisma.$transaction([
+          prisma.recording.update({ where: { id: job.recordingId }, data: { status: 'QUOTA_WAIT', metadata: { resumeAt: e.until.toISOString(), quotaReason: e.reason, quotaModel: e.model ?? null } } }),
+          pauseJob,
+        ]);
+      } else await pauseJob;
+      return;
+    }
     const permanent = e instanceof PermanentError || (e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429);
     const message = e instanceof Error ? e.message : 'Erreur inconnue';
     const exhausted = job.attempts >= job.maxAttempts;
@@ -113,7 +150,7 @@ async function tick() {
       const job = await claim();
       if (!job) break;
       running++;
-      void execute(job).finally(() => {
+      void execute(job).catch((e) => logger.error({ jobId: job.id, err: (e as Error).message }, 'job bookkeeping failed')).finally(() => {
         running--;
         kick();
       });
@@ -121,6 +158,13 @@ async function tick() {
   } catch (e) {
     logger.error({ err: (e as Error).message }, 'queue tick failed');
   }
+}
+
+/** Runs a paused (quota) job as soon as possible, e.g. when the user clicks "Reprendre". */
+export async function resumeNow(jobId: string) {
+  clearBlocks();
+  await prisma.processingJob.updateMany({ where: { id: jobId, status: 'WAITING_QUOTA' }, data: { runAfter: new Date() } });
+  kick();
 }
 
 export function kick() {
@@ -150,7 +194,8 @@ export async function drainQueue(timeoutMs = 30_000) {
   const end = Date.now() + timeoutMs;
   for (;;) {
     kick();
-    const pending = await prisma.processingJob.count({ where: { status: { in: ['QUEUED', 'RUNNING'] } } });
+    // A paused job whose resume time has come counts as pending; one still waiting for its window does not.
+    const pending = await prisma.processingJob.count({ where: { OR: [{ status: { in: ['QUEUED', 'RUNNING'] } }, { status: 'WAITING_QUOTA', runAfter: { lte: new Date() } }] } });
     if (pending === 0) return;
     if (Date.now() > end) throw new Error('Queue drain timeout');
     await new Promise((r) => setTimeout(r, 100));

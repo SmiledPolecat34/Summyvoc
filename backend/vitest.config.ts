@@ -22,6 +22,8 @@ export default defineConfig({
       NOTION_REDIRECT_URI: 'http://localhost:5173/api/integrations/notion/callback',
       APP_URL: 'http://localhost:5173',
       MAX_UPLOAD_SIZE_MB: '20',
+      AUDIO_SEGMENT_SECONDS: '240',
+      GROQ_TRANSCRIPTION_FALLBACKS: 'whisper-large-v3',
       MAX_CONCURRENT_JOBS: '2',
       TMP_DIR: '.pg-test/tmp',
     },

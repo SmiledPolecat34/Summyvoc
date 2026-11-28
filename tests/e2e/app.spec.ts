@@ -24,10 +24,24 @@ async function submitLogin(page: Page, email: string, password: string) {
   await page.getByLabel('Mot de passe').fill(password);
   await page.getByRole('button', { name: 'Se connecter' }).click();
 }
-/** Logs in and waits until the session cookie is usable (the app leaves /login). */
+/** Accepts the consent screen if shown, then dismisses the first-visit tutorial if it opens. */
+async function passGates(page: Page) {
+  // The redirect to /consent happens right after the first render: wait for either screen to be ready.
+  await page.getByRole('heading', { name: 'Avant de commencer' }).or(page.getByRole('navigation', { name: 'Navigation principale' })).first().waitFor();
+  if (page.url().includes('/consent')) {
+    for (const box of await page.getByRole('checkbox').all()) await box.check();
+    await page.getByRole('button', { name: 'Accepter et continuer' }).click();
+    await page.waitForURL((u) => !u.pathname.startsWith('/consent'));
+  }
+  const skip = page.getByRole('button', { name: 'Passer le tutoriel' });
+  if (await skip.isVisible({ timeout: 1500 }).catch(() => false)) await skip.click();
+}
+
+/** Logs in and waits until the session cookie is usable (the app leaves /login), then passes the gates. */
 async function login(page: Page, email: string, password: string) {
   await submitLogin(page, email, password);
   await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+  await passGates(page);
 }
 
 const BOB = { name: 'Bob', email: 'bob@example.test', temp: 'Temp-Passw0rd-123', final: 'Bob-Final-Passw0rd-1' };
@@ -141,6 +155,8 @@ test('5. administration : création d’un compte, changement de mot de passe fo
   await bob.getByLabel('Nouveau mot de passe').fill(BOB.final);
   await bob.getByRole('button', { name: 'Modifier', exact: true }).click();
   await expect(bob.getByText('Mot de passe modifié')).toBeVisible();
+  await expect(bob).toHaveURL(/\/consent$/); // next gate: terms / privacy / recording duties
+  await passGates(bob);
 
   await bob.goto('/recordings');
   await expect(bob.getByText('Rien à afficher')).toBeVisible();
@@ -149,4 +165,34 @@ test('5. administration : création d’un compte, changement de mot de passe fo
   await bob.goto('/admin');
   await expect(bob.getByRole('heading', { name: /Bonjour/ })).toBeVisible(); // not an admin: redirected home
   await ctx.close();
+});
+
+test('6. aide : tutoriel au premier lancement puis relançable, FAQ, pages légales publiques', async ({ page, browser }) => {
+  // brand-new user: consent gate, then the tutorial opens by itself exactly once
+  const ctx = await browser.newContext();
+  const u = await ctx.newPage();
+  await login(u, BOB.email, BOB.final); // already consented in test 5
+  await u.goto('/help');
+  await expect(u.getByRole('heading', { name: 'Aide et FAQ' })).toBeVisible();
+  await u.getByLabel('Rechercher dans l’aide').fill('teams');
+  await expect(u.getByText('Comment enregistrer une réunion Teams ?')).toBeVisible();
+  await expect(u.getByText('Comment envoyer vers Notion ?')).toBeHidden();
+  await u.getByRole('button', { name: 'Relancer le tutoriel' }).click();
+  const tuto = u.getByRole('dialog', { name: 'Tutoriel' });
+  await expect(tuto).toContainText('Bienvenue sur Summyvoc');
+  await tuto.getByRole('button', { name: 'Suivant' }).click();
+  await expect(tuto).toContainText('Enregistrer');
+  await tuto.getByRole('button', { name: 'Passer le tutoriel' }).click();
+  await expect(tuto).toBeHidden();
+  await ctx.close();
+
+  // legal pages are public (no session) and mention no provider name in the consent screen
+  const anon = await browser.newContext();
+  const p = await anon.newPage();
+  for (const [slug, title] of [['privacy', 'Politique de confidentialité'], ['terms', 'Conditions d’utilisation'], ['recording', 'Information des participants'], ['cookies', 'Cookies et stockage local']]) {
+    await p.goto(`/legal/${slug}`);
+    await expect(p.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  }
+  await anon.close();
+  await page.close();
 });

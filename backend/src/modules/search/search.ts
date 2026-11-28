@@ -5,6 +5,9 @@ import { normalizeForSearch } from '@summyvoc/shared';
 import { h, parse, prisma } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 
+/** Dates as UTC `timestamp` (see jobs/queue.ts: avoids session-time-zone reinterpretation). */
+const utc = (d: Date) => Prisma.sql`(${d.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+
 export const searchRouter = Router();
 searchRouter.use(requireAuth);
 
@@ -80,8 +83,8 @@ searchRouter.get(
     const types = new Set((f.types ?? 'recording,transcript,summary,study,folder').split(','));
 
     const recFilter = Prisma.sql`
-      ${f.from ? Prisma.sql`AND r."createdAt" >= ${f.from}` : Prisma.empty}
-      ${f.to ? Prisma.sql`AND r."createdAt" <= ${f.to}` : Prisma.empty}
+      ${f.from ? Prisma.sql`AND r."createdAt" >= ${utc(f.from)}` : Prisma.empty}
+      ${f.to ? Prisma.sql`AND r."createdAt" <= ${utc(f.to)}` : Prisma.empty}
       ${f.language ? Prisma.sql`AND r.language = ${f.language}` : Prisma.empty}
       ${f.folderId ? Prisma.sql`AND r."folderId" = ${f.folderId}` : Prisma.empty}`;
     const order = f.sort === 'date' ? Prisma.sql`r."createdAt" DESC` : Prisma.sql`rank DESC, r."createdAt" DESC`;
