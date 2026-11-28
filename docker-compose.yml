@@ -1,0 +1,33 @@
+# Local development / self-hosting helper.
+#   docker compose up -d db          -> PostgreSQL only (then `npm run dev`)
+#   docker compose --profile app up  -> full production image against the local database
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: summyvoc
+      POSTGRES_PASSWORD: summyvoc
+      POSTGRES_DB: summyvoc
+    ports: ['5432:5432']
+    volumes: ['pgdata:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U summyvoc']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    profiles: ['app']
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ['3000:3000']
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://summyvoc:summyvoc@db:5432/summyvoc
+      DIRECT_URL: postgresql://summyvoc:summyvoc@db:5432/summyvoc
+      APP_URL: http://localhost:3000
+      NODE_ENV: production
+
+volumes:
+  pgdata:
