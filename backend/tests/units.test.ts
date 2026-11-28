@@ -33,7 +33,7 @@ describe('chiffrement des jetons', () => {
     expect(encrypt('secret_token')).not.toBe(c1);
     expect(decrypt(c1)).toBe('secret_token');
     const tampered = Buffer.from(c1, 'base64');
-    tampered[tampered.length - 1] ^= 1;
+    tampered[tampered.length - 1] = (tampered[tampered.length - 1] ?? 0) ^ 1;
     expect(() => decrypt(tampered.toString('base64'))).toThrow();
   });
 });

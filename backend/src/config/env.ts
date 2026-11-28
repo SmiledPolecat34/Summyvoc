@@ -14,6 +14,8 @@ const schema = z.object({
   ADMIN_EMAIL: z.string().email().optional().or(z.literal('')),
   ADMIN_PASSWORD: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
+  /** Override only for tests (fake Groq server). */
+  GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
   GROQ_TRANSCRIPTION_MODEL: z.string().default('whisper-large-v3-turbo'),
   GROQ_GENERATION_MODEL: z.string().default('openai/gpt-oss-120b'),
   NOTION_CLIENT_ID: z.string().optional(),

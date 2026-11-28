@@ -12,11 +12,13 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "npm run test -w backend && npm run test -w frontend",
+    "e2e": "playwright test",
     "db:migrate": "npm run db:migrate -w backend",
     "start": "npm run start -w backend"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.56.1",
     "concurrently": "^9.2.1",
     "eslint": "^9.39.1",
     "eslint-plugin-react-hooks": "^7.0.1",

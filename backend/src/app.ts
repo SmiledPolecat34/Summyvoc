@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express, { type ErrorRequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -76,8 +77,11 @@ export function createApp() {
   app.use('/api', (_req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route inconnue' } }));
 
   // Compiled frontend, served by the same service (single Render web service).
-  const dist = resolve(process.env.FRONTEND_DIST ?? join(process.cwd(), 'frontend', 'dist'));
-  if (existsSync(join(dist, 'index.html'))) {
+  // Default is relative to this file (backend/src or backend/dist -> ../../frontend/dist), independent of the cwd.
+  const dist = resolve(process.env.FRONTEND_DIST ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'frontend', 'dist'));
+  const hasFrontend = existsSync(join(dist, 'index.html'));
+  logger.info({ dist, hasFrontend }, 'frontend statique');
+  if (hasFrontend) {
     app.use(express.static(dist, { index: false, maxAge: '1h', setHeaders: (res, p) => p.includes('/assets/') && res.setHeader('Cache-Control', 'public, max-age=31536000, immutable') }));
     app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(join(dist, 'index.html')));
   }

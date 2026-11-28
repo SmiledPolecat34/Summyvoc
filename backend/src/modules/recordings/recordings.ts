@@ -38,6 +38,7 @@ recordingsRouter.get(
         favorite: z.enum(['true']).optional(),
         status: z.string().optional(),
         search: z.string().max(100).optional(),
+        hasDoc: z.enum(['SUMMARY', 'STUDY_SHEET']).optional(),
       }),
       req.query,
     );
@@ -46,6 +47,7 @@ recordingsRouter.get(
       ...(q.folderId ? { folderId: q.folderId } : {}),
       ...(q.favorite ? { favorite: true } : {}),
       ...(q.status ? { status: q.status as never } : {}),
+      ...(q.hasDoc ? { documents: { some: { type: q.hasDoc } } } : {}),
       ...(q.search ? { searchText: { contains: normalizeForSearch(q.search) } } : {}),
     };
     const [items, total] = await Promise.all([

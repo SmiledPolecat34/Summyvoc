@@ -172,6 +172,50 @@ authRouter.post(
   }),
 );
 
+const confirmSchema = z.object({ password: z.string().min(1).max(200) });
+
+async function assertPassword(userId: string, password: string) {
+  const u = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  if (!(await argon2.verify(u.passwordHash, password).catch(() => false))) throw unauthorized('Mot de passe incorrect');
+}
+
+/** Right to erasure (content only): wipes everything the user created but keeps the account. */
+authRouter.post(
+  '/me/purge-data',
+  requireAuth,
+  h(async (req, res) => {
+    const { password } = parse(confirmSchema, req.body);
+    await assertPassword(req.user!.id, password);
+    const userId = req.user!.id;
+    await prisma.$transaction([
+      prisma.recording.deleteMany({ where: { userId } }),
+      prisma.folder.deleteMany({ where: { userId } }),
+      prisma.quiz.deleteMany({ where: { userId } }),
+      prisma.flashcard.deleteMany({ where: { userId } }),
+      prisma.chatConversation.deleteMany({ where: { userId } }),
+      prisma.processingJob.deleteMany({ where: { userId } }),
+      prisma.integration.deleteMany({ where: { userId } }),
+      prisma.usageLog.deleteMany({ where: { userId } }),
+    ]);
+    res.status(204).end();
+  }),
+);
+
+authRouter.delete(
+  '/me',
+  requireAuth,
+  h(async (req, res) => {
+    const { password } = parse(confirmSchema, req.body);
+    await assertPassword(req.user!.id, password);
+    if (req.user!.role === 'ADMIN' && (await prisma.user.count({ where: { role: 'ADMIN', active: true, NOT: { id: req.user!.id } } })) === 0) {
+      throw forbidden('Vous êtes le dernier administrateur : désignez-en un autre avant de supprimer ce compte');
+    }
+    await prisma.user.delete({ where: { id: req.user!.id } });
+    res.clearCookie(COOKIE, { ...cookieOpts(), maxAge: undefined });
+    res.status(204).end();
+  }),
+);
+
 authRouter.patch(
   '/preferences',
   requireAuth,

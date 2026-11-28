@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { env } from '../../config/env.js';
 import { HttpError, logUsage, tooMany } from '../../shared/core.js';
 
-const BASE = 'https://api.groq.com/openai/v1';
+const BASE = env.GROQ_BASE_URL;
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';

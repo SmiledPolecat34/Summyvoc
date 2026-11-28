@@ -155,7 +155,10 @@ export function toPlainText(md: string): string {
 
 /* --------------------------- PDF --------------------------- */
 // Built-in PDF fonts only cover WinAnsi: map the rest to safe equivalents.
-const winAnsi = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[→⇒]/g, '->').replace(/[^\x09\x0A\x20-\x7E\xA0-\xFF€œŒ–—…•]/g, '');
+const winAnsi = (s: string) =>
+  [...s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[→⇒]/g, '->')]
+    .filter((c) => { const n = c.codePointAt(0)!; return n === 9 || n === 10 || (n >= 32 && n <= 126) || (n >= 160 && n <= 255) || '€œŒ–—…•'.includes(c); })
+    .join('');
 
 export function toPdf(title: string, date: Date, md: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {

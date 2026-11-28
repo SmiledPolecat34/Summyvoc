@@ -383,7 +383,7 @@ describe('isolation entre utilisateurs (IDOR)', () => {
       post(bob, `/api/recordings/${recId}/notion/export`, { content: 'full' }),
     ];
     const results = await Promise.all(mine);
-    for (const r of results) expect([404, 400], `${r.req?.method} ${r.req?.path} => ${r.status}`).toContain(r.status);
+    results.forEach((r, i) => expect([404, 400], `requête #${i} => ${r.status}`).toContain(r.status));
     expect((await bob.get('/api/recordings')).body.total).toBe(0);
     expect((await bob.get('/api/search').query({ q: 'budget' })).body.results).toHaveLength(0);
     expect((await bob.get('/api/quizzes')).body.quizzes).toHaveLength(0);
