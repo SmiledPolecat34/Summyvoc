@@ -49,7 +49,8 @@ process.on('SIGINT', () => void stop());
 process.on('SIGTERM', () => void stop());
 
 try {
-  console.log('[db] Migrations…');
+  console.log('[db] Client Prisma et migrations…');
+  await run('npx', ['prisma', 'generate', '--schema', 'backend/prisma/schema.prisma']);
   await run('npx', ['prisma', 'migrate', 'deploy', '--schema', 'backend/prisma/schema.prisma']);
   app = spawn('npm', ['run', 'dev:app'], { cwd: root, env, stdio: 'inherit', shell: true });
   app.on('exit', () => void stop());
