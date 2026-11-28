@@ -1,0 +1,149 @@
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { env } from '../../config/env.js';
+import { HttpError, logUsage, tooMany } from '../../shared/core.js';
+
+const BASE = 'https://api.groq.com/openai/v1';
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface WhisperSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+function requireKey(): string {
+  if (!env.GROQ_API_KEY) throw new HttpError(503, 'GROQ_API_KEY non configurée côté serveur', 'AI_NOT_CONFIGURED');
+  return env.GROQ_API_KEY;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** fetch with exponential backoff on 429/5xx; honours Retry-After. */
+export async function fetchWithRetry(make: () => Promise<Response>, retries = 4): Promise<Response> {
+  let delay = 1500;
+  for (let attempt = 0; ; attempt++) {
+    let res: Response | undefined;
+    try {
+      res = await make();
+    } catch (e) {
+      if (attempt >= retries) throw new HttpError(502, 'Service IA injoignable', 'AI_UNREACHABLE', String(e));
+    }
+    if (res && res.status !== 429 && res.status < 500) return res;
+    if (attempt >= retries) {
+      if (res?.status === 429) throw tooMany('Limite de débit Groq atteinte, réessayez dans quelques instants.');
+      throw new HttpError(502, `Erreur du service IA (${res?.status ?? 'réseau'})`, 'AI_ERROR');
+    }
+    const ra = Number(res?.headers.get('retry-after'));
+    await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 30000) : delay);
+    delay *= 2;
+  }
+}
+
+export async function chatComplete(opts: {
+  userId: string;
+  messages: ChatMessage[];
+  json?: boolean;
+  temperature?: number;
+  maxTokens?: number;
+  model?: string;
+}): Promise<string> {
+  const key = requireKey();
+  const model = opts.model ?? env.GROQ_GENERATION_MODEL;
+  const res = await fetchWithRetry(() =>
+    fetch(`${BASE}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model,
+        messages: opts.messages,
+        temperature: opts.temperature ?? 0.2,
+        max_tokens: opts.maxTokens ?? 4096,
+        ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+      }),
+    }),
+  );
+  if (!res.ok) throw new HttpError(502, `Génération impossible (${res.status})`, 'AI_ERROR');
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  await logUsage({ userId: opts.userId, kind: 'llm', model, inputTokens: data.usage?.prompt_tokens, outputTokens: data.usage?.completion_tokens });
+  return data.choices?.[0]?.message?.content?.trim() ?? '';
+}
+
+/** Streams SSE deltas from Groq, calling onDelta for each piece. Returns the full text. */
+export async function chatStream(opts: {
+  userId: string;
+  messages: ChatMessage[];
+  onDelta: (t: string) => void;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const key = requireKey();
+  const model = env.GROQ_GENERATION_MODEL;
+  const res = await fetchWithRetry(() =>
+    fetch(`${BASE}/chat/completions`, {
+      method: 'POST',
+      signal: opts.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, messages: opts.messages, temperature: 0.2, max_tokens: 2048, stream: true }),
+    }),
+  );
+  if (!res.ok || !res.body) throw new HttpError(502, `Génération impossible (${res.status})`, 'AI_ERROR');
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let full = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      try {
+        const delta = (JSON.parse(payload) as { choices?: { delta?: { content?: string } }[] }).choices?.[0]?.delta?.content;
+        if (delta) {
+          full += delta;
+          opts.onDelta(delta);
+        }
+      } catch {
+        /* ignore malformed keep-alive lines */
+      }
+    }
+  }
+  await logUsage({ userId: opts.userId, kind: 'llm', model, inputTokens: Math.ceil(JSON.stringify(opts.messages).length / 4), outputTokens: Math.ceil(full.length / 4) });
+  return full.trim();
+}
+
+export async function transcribeFile(opts: {
+  userId: string;
+  path: string;
+  language?: string | null;
+  durationSec: number;
+}): Promise<{ segments: WhisperSegment[]; language: string }> {
+  const key = requireKey();
+  const model = env.GROQ_TRANSCRIPTION_MODEL;
+  const bytes = await readFile(opts.path);
+  const res = await fetchWithRetry(() => {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(bytes)]), basename(opts.path));
+    form.append('model', model);
+    form.append('response_format', 'verbose_json');
+    form.append('timestamp_granularities[]', 'segment');
+    form.append('temperature', '0');
+    if (opts.language) form.append('language', opts.language);
+    return fetch(`${BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
+  });
+  if (!res.ok) throw new HttpError(502, `Transcription impossible (${res.status})`, 'AI_ERROR');
+  const data = (await res.json()) as { language?: string; segments?: WhisperSegment[]; text?: string };
+  await logUsage({ userId: opts.userId, kind: 'transcription', model, audioSeconds: opts.durationSec });
+  const segments = (data.segments ?? (data.text ? [{ start: 0, end: opts.durationSec, text: data.text }] : []))
+    .map((s) => ({ start: s.start, end: s.end, text: s.text.trim() }))
+    .filter((s) => s.text.length > 0);
+  return { segments, language: data.language ?? opts.language ?? '' };
+}

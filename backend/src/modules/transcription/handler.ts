@@ -1,0 +1,93 @@
+import { existsSync } from 'node:fs';
+import { mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { normalizeForSearch } from '@summyvoc/shared';
+import { env } from '../../config/env.js';
+import { assertQuota, logger, prisma } from '../../shared/core.js';
+import { PermanentError, registerHandler } from '../jobs/queue.js';
+import { extractAndSplit, probeDuration } from './ffmpeg.js';
+import { transcribeFile } from './groq.js';
+
+const ROOT = join(env.TMP_DIR ?? tmpdir(), 'summyvoc');
+
+/** Per-recording scratch directory. Ephemeral by design (Render free has no persistent disk). */
+export const recordingDir = (recordingId: string) => join(ROOT, recordingId.replace(/[^a-zA-Z0-9_-]/g, ''));
+export async function ensureRecordingDir(recordingId: string) {
+  const d = recordingDir(recordingId);
+  await mkdir(d, { recursive: true });
+  return d;
+}
+export const removeRecordingDir = (recordingId: string) => rm(recordingDir(recordingId), { recursive: true, force: true });
+
+interface TranscribePayload {
+  sourcePath: string;
+  language?: string | null;
+}
+
+registerHandler('TRANSCRIBE', async (job, ctx) => {
+  const recordingId = job.recordingId;
+  if (!recordingId) throw new PermanentError('Enregistrement manquant');
+  const payload = job.payload as unknown as TranscribePayload;
+  const rec = await prisma.recording.findUnique({ where: { id: recordingId } });
+  if (!rec) throw new PermanentError('Enregistrement supprimé');
+
+  if (!payload.sourcePath || !existsSync(payload.sourcePath)) {
+    // Render's disk is ephemeral: after a restart the audio can be gone. Say so; do not pretend to resume.
+    throw new PermanentError('Le fichier audio temporaire n’existe plus (redémarrage du serveur). Réimportez le fichier pour relancer la transcription.', 'FILE_LOST');
+  }
+
+  await prisma.recording.update({ where: { id: recordingId }, data: { status: 'PROCESSING' } });
+  const total = await probeDuration(payload.sourcePath);
+  await assertQuota(job.userId, 'audio', total / 60).catch((e) => {
+    throw new PermanentError((e as Error).message, 'QUOTA');
+  });
+
+  const partsDir = join(recordingDir(recordingId), 'parts');
+  let parts;
+  try {
+    parts = await extractAndSplit(payload.sourcePath, partsDir);
+  } catch (e) {
+    logger.warn({ recordingId, err: (e as Error).message.slice(0, 200) }, 'ffmpeg failed');
+    throw new PermanentError('Fichier audio illisible ou format non pris en charge.', 'BAD_MEDIA');
+  }
+  if (parts.length === 0) throw new PermanentError('Aucune piste audio détectée dans ce fichier.', 'NO_AUDIO');
+
+  // Resume support: pieces already persisted (from a previous attempt) are skipped.
+  const prevDone = Number((job.result as { donePieces?: number } | null)?.donePieces ?? 0);
+  let language = rec.language ?? payload.language ?? null;
+
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    if (i < prevDone) continue;
+    const dur = await probeDuration(part.path);
+    const { segments, language: detected } = await transcribeFile({ userId: job.userId, path: part.path, language, durationSec: dur });
+    if (!language && detected) language = detected;
+
+    // Idempotent write for this piece: wipe anything at/after its offset, then re-insert.
+    await prisma.$transaction(async (tx) => {
+      await tx.transcriptSegment.deleteMany({ where: { recordingId, startSec: { gte: part.offsetSec - 0.001 } } });
+      const base = await tx.transcriptSegment.count({ where: { recordingId } });
+      await tx.transcriptSegment.createMany({
+        data: segments.map((s, k) => ({
+          recordingId,
+          position: base + k,
+          startSec: part.offsetSec + s.start,
+          endSec: part.offsetSec + s.end,
+          text: s.text,
+          searchText: normalizeForSearch(s.text),
+        })),
+      });
+    });
+    await ctx.progress(((i + 1) / parts.length) * 95, { donePieces: i + 1 });
+  }
+
+  const last = await prisma.transcriptSegment.findFirst({ where: { recordingId }, orderBy: { endSec: 'desc' } });
+  await prisma.recording.update({
+    where: { id: recordingId },
+    data: { status: 'COMPLETED', language: language || null, durationSec: Math.max(total, last?.endSec ?? 0), metadata: {} },
+  });
+  // Audio is not kept by default: remove every temporary file.
+  await removeRecordingDir(recordingId);
+  return { segments: await prisma.transcriptSegment.count({ where: { recordingId } }) };
+});

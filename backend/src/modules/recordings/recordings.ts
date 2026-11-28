@@ -1,0 +1,345 @@
+import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import express, { Router } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import {
+  ACCEPTED_AUDIO_EXTENSIONS, createRecordingSchema, finalizeRecordingSchema, folderSchema,
+  normalizeForSearch, updateRecordingSchema,
+} from '@summyvoc/shared';
+import { env } from '../../config/env.js';
+import { badRequest, conflict, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
+import { requireAuth } from '../auth/auth.js';
+import { enqueue } from '../jobs/queue.js';
+import { ensureRecordingDir, recordingDir, removeRecordingDir } from '../transcription/handler.js';
+
+export const recordingsRouter = Router();
+recordingsRouter.use(requireAuth);
+
+export async function ownedRecording(userId: string, id: string) {
+  const rec = await prisma.recording.findFirst({ where: { id, userId } });
+  if (!rec) throw notFound('Enregistrement introuvable'); // 404 (not 403) so ids of others stay opaque
+  return rec;
+}
+
+const recSearchText = (title: string, tags: string[]) => normalizeForSearch([title, ...tags].join(' '));
+
+const MAX_BYTES = env.MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+
+/* ----------------------------- list / CRUD ----------------------------- */
+recordingsRouter.get(
+  '/',
+  h(async (req, res) => {
+    const q = parse(
+      z.object({
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(100).default(20),
+        folderId: z.string().optional(),
+        favorite: z.enum(['true']).optional(),
+        status: z.string().optional(),
+        search: z.string().max(100).optional(),
+      }),
+      req.query,
+    );
+    const where = {
+      userId: req.user!.id,
+      ...(q.folderId ? { folderId: q.folderId } : {}),
+      ...(q.favorite ? { favorite: true } : {}),
+      ...(q.status ? { status: q.status as never } : {}),
+      ...(q.search ? { searchText: { contains: normalizeForSearch(q.search) } } : {}),
+    };
+    const [items, total] = await Promise.all([
+      prisma.recording.findMany({
+        where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
+        include: { documents: { select: { type: true } }, jobs: { where: { status: { in: ['QUEUED', 'RUNNING'] } }, select: { progress: true, status: true }, take: 1 } },
+      }),
+      prisma.recording.count({ where }),
+    ]);
+    res.json({ items, total, page: q.page, pageSize: q.pageSize });
+  }),
+);
+
+recordingsRouter.post(
+  '/',
+  h(async (req, res) => {
+    const d = parse(createRecordingSchema, req.body);
+    if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
+    const title = d.title ?? `Enregistrement du ${new Date().toLocaleString('fr-FR')}`;
+    const rec = await prisma.recording.create({
+      data: { userId: req.user!.id, title, source: d.source, language: d.language, folderId: d.folderId, status: 'RECORDING', searchText: recSearchText(title, []) },
+    });
+    res.status(201).json({ recording: rec });
+  }),
+);
+
+recordingsRouter.get(
+  '/:id',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    const [documents, jobs, exportsList, folder] = await Promise.all([
+      prisma.document.findMany({ where: { recordingId: rec.id }, select: { id: true, type: true, kind: true, title: true, version: true, userEdited: true, updatedAt: true } }),
+      prisma.processingJob.findMany({ where: { recordingId: rec.id }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, type: true, status: true, progress: true, error: true, attempts: true, createdAt: true } }),
+      prisma.externalExport.findMany({ where: { recordingId: rec.id }, select: { provider: true, contentKind: true, url: true, status: true, syncedAt: true } }),
+      rec.folderId ? prisma.folder.findUnique({ where: { id: rec.folderId }, select: { id: true, name: true, color: true } }) : null,
+    ]);
+    res.json({ recording: rec, documents, jobs, exports: exportsList, folder });
+  }),
+);
+
+recordingsRouter.patch(
+  '/:id',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    const d = parse(updateRecordingSchema, req.body);
+    if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
+    const title = d.title ?? rec.title;
+    const tags = d.tags ?? rec.tags;
+    const updated = await prisma.recording.update({ where: { id: rec.id }, data: { ...d, searchText: recSearchText(title, tags) } });
+    res.json({ recording: updated });
+  }),
+);
+
+recordingsRouter.delete(
+  '/:id',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    await prisma.recording.delete({ where: { id: rec.id } }); // cascade: segments, documents, flashcards, jobs, exports
+    await removeRecordingDir(rec.id);
+    res.status(204).end();
+  }),
+);
+
+/* ----------------------------- transcript ----------------------------- */
+recordingsRouter.get(
+  '/:id/transcript',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    const segments = await prisma.transcriptSegment.findMany({
+      where: { recordingId: rec.id }, orderBy: { position: 'asc' },
+      select: { id: true, position: true, startSec: true, endSec: true, text: true, speaker: true },
+    });
+    res.json({ segments });
+  }),
+);
+
+recordingsRouter.patch(
+  '/:id/segments/:segmentId',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    const { text } = parse(z.object({ text: z.string().min(1).max(5000) }), req.body);
+    const seg = await prisma.transcriptSegment.findFirst({ where: { id: String(req.params.segmentId), recordingId: rec.id } });
+    if (!seg) throw notFound();
+    const updated = await prisma.transcriptSegment.update({ where: { id: seg.id }, data: { text, searchText: normalizeForSearch(text) } });
+    res.json({ segment: updated });
+  }),
+);
+
+/* ----------------------------- live recording: progressive chunks ----------------------------- */
+recordingsRouter.post(
+  '/:id/chunks',
+  express.raw({ type: 'application/octet-stream', limit: '16mb' }),
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    if (rec.status !== 'RECORDING') throw conflict('Cet enregistrement n’accepte plus de données');
+    const index = parse(z.coerce.number().int().min(0), req.query.index);
+    const meta = rec.metadata as { chunks?: number; bytes?: number; ext?: string };
+    const expected = meta.chunks ?? 0;
+    if (index < expected) return void res.json({ received: expected }); // idempotent retry of an already stored chunk
+    if (index > expected) throw conflict(`Segment manquant (attendu ${expected})`, 'CHUNK_GAP');
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || body.length === 0) throw badRequest('Segment vide');
+    const bytes = (meta.bytes ?? 0) + body.length;
+    if (bytes > MAX_BYTES) throw badRequest(`Enregistrement trop volumineux (max ${env.MAX_UPLOAD_SIZE_MB} Mo)`);
+    const dir = await ensureRecordingDir(rec.id);
+    await appendFile(join(dir, 'live.webm'), body);
+    await prisma.recording.update({ where: { id: rec.id }, data: { metadata: { ...meta, chunks: expected + 1, bytes, ext: 'webm' } } });
+    res.json({ received: expected + 1 });
+  }),
+);
+
+recordingsRouter.post(
+  '/:id/finalize',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    const d = parse(finalizeRecordingSchema, req.body ?? {});
+    const meta = rec.metadata as { chunks?: number };
+    if (rec.status !== 'RECORDING') throw conflict('Déjà finalisé');
+    if (!meta.chunks) throw badRequest('Aucun contenu audio reçu');
+    const sourcePath = join(recordingDir(rec.id), 'live.webm');
+    await prisma.recording.update({ where: { id: rec.id }, data: { status: 'UPLOADED', durationSec: d.durationSec ?? 0, language: d.language ?? rec.language } });
+    const job = await enqueue({ userId: req.user!.id, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath, language: d.language ?? rec.language ?? null } });
+    res.status(202).json({ job });
+  }),
+);
+
+recordingsRouter.post(
+  '/:id/cancel',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    await prisma.recording.delete({ where: { id: rec.id } });
+    await removeRecordingDir(rec.id);
+    res.status(204).end();
+  }),
+);
+
+/* ----------------------------- import ----------------------------- */
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, _file, cb) => {
+      // Staging directory, moved under the recording id once the row exists.
+      const dir = join(recordingDir('_incoming'), String(Date.now()) + Math.random().toString(36).slice(2, 8));
+      mkdir(dir, { recursive: true }).then(() => {
+        (req as unknown as { _dir: string })._dir = dir;
+        cb(null, dir);
+      }, (e: unknown) => cb(e as Error, dir));
+    },
+    filename: (_req, file, cb) => {
+      const ext = extname(file.originalname).slice(1).toLowerCase();
+      cb(null, `source.${/^[a-z0-9]{2,5}$/.test(ext) ? ext : 'bin'}`); // never trust the client file name for paths
+    },
+  }),
+  limits: { fileSize: MAX_BYTES, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const ext = extname(file.originalname).slice(1).toLowerCase();
+    if (!(ACCEPTED_AUDIO_EXTENSIONS as readonly string[]).includes(ext)) return cb(badRequest(`Format non pris en charge (.${ext}). Formats : ${ACCEPTED_AUDIO_EXTENSIONS.join(', ')}`));
+    cb(null, true);
+  },
+});
+
+async function adoptFile(recordingId: string, file: Express.Multer.File) {
+  const dir = await ensureRecordingDir(recordingId);
+  const dest = join(dir, `source${extname(file.filename)}`);
+  await rename(file.path, dest);
+  await rm(file.destination, { recursive: true, force: true });
+  return dest;
+}
+
+recordingsRouter.post(
+  '/import',
+  upload.single('file'),
+  h(async (req, res) => {
+    const file = req.file;
+    if (!file) throw badRequest('Fichier manquant');
+    try {
+      const body = parse(z.object({ title: z.string().max(200).optional(), language: z.string().min(2).max(10).optional(), folderId: z.string().optional() }), req.body);
+      if (body.folderId) await ownedFolder(req.user!.id, body.folderId);
+      const title = (body.title ?? file.originalname.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
+      const rec = await prisma.recording.create({
+        data: { userId: req.user!.id, title, source: 'IMPORT', language: body.language, folderId: body.folderId, status: 'UPLOADED', searchText: recSearchText(title, []), metadata: { originalName: file.originalname, bytes: file.size } },
+      });
+      const sourcePath = await adoptFile(rec.id, file);
+      const job = await enqueue({ userId: req.user!.id, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath, language: body.language ?? null } });
+      res.status(202).json({ recording: rec, job });
+    } catch (e) {
+      await rm(file.destination, { recursive: true, force: true }).catch(() => undefined);
+      throw e;
+    }
+  }),
+);
+
+/** Re-attach audio to a failed recording whose temporary file was lost, then retry. */
+recordingsRouter.post(
+  '/:id/reimport',
+  upload.single('file'),
+  h(async (req, res) => {
+    const file = req.file;
+    if (!file) throw badRequest('Fichier manquant');
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    if (rec.status !== 'FAILED') {
+      await rm(file.destination, { recursive: true, force: true }).catch(() => undefined);
+      throw conflict('Seuls les enregistrements en échec peuvent être réimportés');
+    }
+    await prisma.transcriptSegment.deleteMany({ where: { recordingId: rec.id } });
+    const sourcePath = await adoptFile(rec.id, file);
+    await prisma.recording.update({ where: { id: rec.id }, data: { status: 'UPLOADED', metadata: {} } });
+    const job = await enqueue({ userId: req.user!.id, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath, language: rec.language } });
+    res.status(202).json({ job });
+  }),
+);
+
+recordingsRouter.get(
+  '/:id/jobs',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    res.json({ jobs: await prisma.processingJob.findMany({ where: { recordingId: rec.id }, orderBy: { createdAt: 'desc' }, take: 10 }) });
+  }),
+);
+
+/* ----------------------------- folders ----------------------------- */
+export async function ownedFolder(userId: string, id: string) {
+  const f = await prisma.folder.findFirst({ where: { id, userId } });
+  if (!f) throw notFound('Dossier introuvable');
+  return f;
+}
+
+export const foldersRouter = Router();
+foldersRouter.use(requireAuth);
+foldersRouter.get('/', h(async (req, res) => {
+  const folders = await prisma.folder.findMany({ where: { userId: req.user!.id }, orderBy: { name: 'asc' }, include: { _count: { select: { recordings: true } } } });
+  res.json({ folders });
+}));
+foldersRouter.post('/', h(async (req, res) => {
+  const d = parse(folderSchema, req.body);
+  if (d.parentId) await ownedFolder(req.user!.id, d.parentId);
+  res.status(201).json({ folder: await prisma.folder.create({ data: { userId: req.user!.id, name: d.name, color: d.color, parentId: d.parentId ?? null } }) });
+}));
+foldersRouter.patch('/:id', h(async (req, res) => {
+  const f = await ownedFolder(req.user!.id, String(req.params.id));
+  const d = parse(folderSchema.partial(), req.body);
+  if (d.parentId) {
+    if (d.parentId === f.id) throw badRequest('Un dossier ne peut pas être son propre parent');
+    await ownedFolder(req.user!.id, d.parentId);
+  }
+  res.json({ folder: await prisma.folder.update({ where: { id: f.id }, data: d }) });
+}));
+foldersRouter.delete('/:id', h(async (req, res) => {
+  const f = await ownedFolder(req.user!.id, String(req.params.id));
+  await prisma.folder.delete({ where: { id: f.id } }); // recordings fall back to "no folder"
+  res.status(204).end();
+}));
+
+/* ----------------------------- dashboard ----------------------------- */
+export const dashboardRouter = Router();
+dashboardRouter.use(requireAuth);
+dashboardRouter.get(
+  '/',
+  h(async (req, res) => {
+    const userId = req.user!.id;
+    const [rec, dur, summaries, sheets, quizzes, attempts, cards, due, recent, favorites, jobs, integrations, user, usage] = await Promise.all([
+      prisma.recording.count({ where: { userId } }),
+      prisma.recording.aggregate({ where: { userId, status: 'COMPLETED' }, _sum: { durationSec: true } }),
+      prisma.document.count({ where: { userId, type: 'SUMMARY' } }),
+      prisma.document.count({ where: { userId, type: 'STUDY_SHEET' } }),
+      prisma.quiz.count({ where: { userId } }),
+      prisma.quizAttempt.findMany({ where: { userId }, select: { score: true, total: true }, take: 200, orderBy: { createdAt: 'desc' } }),
+      prisma.flashcard.count({ where: { userId } }),
+      prisma.flashcard.count({ where: { userId, nextReviewAt: { lte: new Date() } } }),
+      prisma.recording.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 6, select: { id: true, title: true, status: true, durationSec: true, createdAt: true, favorite: true, source: true } }),
+      prisma.recording.findMany({ where: { userId, favorite: true }, orderBy: { updatedAt: 'desc' }, take: 6, select: { id: true, title: true, status: true, durationSec: true } }),
+      prisma.processingJob.findMany({ where: { userId, status: { in: ['QUEUED', 'RUNNING', 'FAILED'] } }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, type: true, status: true, progress: true, error: true, recordingId: true } }),
+      prisma.integration.findMany({ where: { userId }, select: { provider: true, workspaceName: true, status: true } }),
+      prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { limits: true } }),
+      usageToday(userId),
+    ]);
+    const answered = attempts.reduce((a, b) => a + b.total, 0);
+    const correct = attempts.reduce((a, b) => a + b.score, 0);
+    res.json({
+      counts: { recordings: rec, totalSeconds: dur._sum.durationSec ?? 0, summaries, studySheets: sheets, quizzes, flashcards: cards },
+      learning: { attempts: attempts.length, accuracy: answered ? correct / answered : null, flashcardsDue: due },
+      recent, favorites, jobs, integrations,
+      quota: { limits: resolveLimits(user.limits), used: usage },
+    });
+  }),
+);
+
+/** Remove stale scratch folders at boot (e.g. leftovers after a crash). */
+export async function cleanupTmp() {
+  const root = recordingDir('x').replace(/[\\/]x$/, '');
+  const { readdir } = await import('node:fs/promises');
+  const entries = await readdir(root).catch(() => [] as string[]);
+  for (const e of entries) {
+    const p = join(root, e);
+    const s = await stat(p).catch(() => null);
+    if (s && Date.now() - s.mtimeMs > 24 * 3600e3) await rm(p, { recursive: true, force: true });
+  }
+}
