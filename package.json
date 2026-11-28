@@ -1,0 +1,28 @@
+{
+  "name": "summyvoc",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "workspaces": ["packages/*", "backend", "frontend"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "concurrently -n api,web \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "build": "npm run build -w frontend && npm run build -w backend",
+    "typecheck": "npm run typecheck -w packages/shared && npm run typecheck -w backend && npm run typecheck -w frontend",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "npm run test -w backend && npm run test -w frontend",
+    "db:migrate": "npm run db:migrate -w backend",
+    "start": "npm run start -w backend"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0"
+  }
+}

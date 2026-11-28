@@ -1,0 +1,177 @@
+import { z } from 'zod';
+
+export const ROLES = ['ADMIN', 'USER'] as const;
+export const RECORDING_SOURCES = ['MICROPHONE', 'SYSTEM', 'TAB', 'MIC_SYSTEM', 'IMPORT'] as const;
+export const ACCEPTED_AUDIO_EXTENSIONS = [
+  'wav', 'mp4', 'mp3', 'm4a', 'webm', 'ogg', 'flac', 'aac', 'mov',
+] as const;
+
+export const SUMMARY_KINDS = [
+  'meeting', 'daily', 'interview', 'lecture', 'training', 'video', 'podcast',
+  'brainstorming', 'notes', 'general', 'custom',
+] as const;
+export const SUMMARY_LENGTHS = ['short', 'medium', 'long'] as const;
+export const SUMMARY_TONES = ['neutral', 'formal', 'casual', 'pedagogical'] as const;
+export const STUDY_LEVELS = ['concise', 'intermediate', 'in-depth'] as const;
+export const QUESTION_TYPES = ['mcq_single', 'mcq_multi', 'true_false', 'open', 'cloze'] as const;
+export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
+
+export const passwordSchema = z
+  .string()
+  .min(12, 'Au moins 12 caractères')
+  .max(200)
+  .refine((v) => /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v), {
+    message: 'Doit contenir majuscule, minuscule et chiffre',
+  });
+
+export const loginSchema = z.object({
+  email: z.string().email().max(200).transform((v) => v.trim().toLowerCase()),
+  password: z.string().min(1).max(200),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: passwordSchema,
+});
+
+export const createUserSchema = z.object({
+  name: z.string().min(1).max(100),
+  email: z.string().email().max(200).transform((v) => v.trim().toLowerCase()),
+  password: passwordSchema,
+  role: z.enum(ROLES).default('USER'),
+});
+
+export const userLimitsSchema = z.object({
+  dailyAudioMinutes: z.number().int().min(0).max(100000).optional(),
+  dailyLlmRequests: z.number().int().min(0).max(100000).optional(),
+});
+
+export const createRecordingSchema = z.object({
+  title: z.string().min(1).max(200).optional(),
+  source: z.enum(RECORDING_SOURCES).default('MICROPHONE'),
+  language: z.string().min(2).max(10).optional(),
+  folderId: z.string().optional(),
+});
+
+export const updateRecordingSchema = z.object({
+  title: z.string().min(1).max(200).optional(),
+  language: z.string().min(2).max(10).nullable().optional(),
+  folderId: z.string().nullable().optional(),
+  favorite: z.boolean().optional(),
+  tags: z.array(z.string().min(1).max(40)).max(20).optional(),
+});
+
+export const finalizeRecordingSchema = z.object({
+  durationSec: z.number().min(0).max(60 * 60 * 12).optional(),
+  language: z.string().min(2).max(10).optional(),
+});
+
+export const generateDocumentSchema = z.object({
+  type: z.enum(['SUMMARY', 'STUDY_SHEET']),
+  kind: z.enum(SUMMARY_KINDS).default('general'),
+  language: z.string().min(2).max(40).default('français'),
+  length: z.enum(SUMMARY_LENGTHS).default('medium'),
+  tone: z.enum(SUMMARY_TONES).default('neutral'),
+  level: z.enum(STUDY_LEVELS).default('intermediate'),
+  instructions: z.string().max(2000).optional(),
+  force: z.boolean().default(false),
+});
+
+export const regenerateSectionSchema = z.object({
+  heading: z.string().min(1).max(200),
+  instructions: z.string().max(1000).optional(),
+});
+
+export const updateDocumentSchema = z.object({
+  contentMd: z.string().max(400_000),
+  title: z.string().min(1).max(200).optional(),
+});
+
+export const generateQuizSchema = z.object({
+  recordingIds: z.array(z.string()).min(1).max(10),
+  count: z.number().int().min(1).max(30).default(10),
+  difficulty: z.enum(DIFFICULTIES).default('medium'),
+  types: z.array(z.enum(QUESTION_TYPES)).min(1).default(['mcq_single', 'true_false']),
+  topic: z.string().max(200).optional(),
+  language: z.string().min(2).max(40).default('français'),
+});
+
+export const submitAttemptSchema = z.object({
+  answers: z.record(z.string(), z.unknown()),
+  /** Self-assessment for open questions: id -> correct? */
+  selfGrades: z.record(z.string(), z.boolean()).default({}),
+});
+
+export const generateFlashcardsSchema = z.object({
+  count: z.number().int().min(1).max(40).default(15),
+  language: z.string().min(2).max(40).default('français'),
+});
+
+export const reviewFlashcardSchema = z.object({ known: z.boolean() });
+
+export const chatSendSchema = z.object({
+  conversationId: z.string().optional(),
+  recordingIds: z.array(z.string()).min(1).max(10).optional(),
+  message: z.string().min(1).max(4000),
+});
+
+export const folderSchema = z.object({
+  name: z.string().min(1).max(80),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#64748b'),
+  parentId: z.string().nullable().optional(),
+});
+
+const boolParam = (def: boolean) =>
+  z.enum(['true', 'false']).transform((v) => v === 'true').default(def);
+
+export const exportQuerySchema = z.object({
+  format: z.enum(['pdf', 'docx', 'md', 'txt', 'srt']),
+  content: z.enum(['transcript', 'summary', 'study', 'quiz', 'full']).default('full'),
+  timestamps: boolParam(true),
+  references: boolParam(true),
+  corrections: boolParam(true),
+  quizId: z.string().optional(),
+});
+
+export const notionConfigSchema = z.object({
+  destinationId: z.string().nullable().optional(),
+  destinationType: z.enum(['page', 'database']).optional(),
+  destinationTitle: z.string().nullable().optional(),
+  autoExport: z.boolean().optional(),
+});
+
+export type Role = (typeof ROLES)[number];
+export type GenerateDocumentInput = z.infer<typeof generateDocumentSchema>;
+export type GenerateQuizInput = z.infer<typeof generateQuizSchema>;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+
+export interface QuizQuestion {
+  id: string;
+  type: QuestionType;
+  question: string;
+  options?: string[];
+  /** indices for MCQ, boolean for true_false, string for open/cloze */
+  answer: number[] | boolean | string;
+  explanation: string;
+  topic?: string;
+  sourceRef?: number;
+}
+
+/** Normalises text for accent/case-insensitive search. Output has the SAME length as the input. */
+export function normalizeForSearch(input: string): string {
+  let out = '';
+  for (const ch of input) {
+    const base = ch.length === 1 ? (ch.normalize('NFD')[0] ?? ch) : ch;
+    out += base.toLowerCase().length === 1 ? base.toLowerCase() : base;
+  }
+  return out;
+}
+
+export function formatTimestamp(sec: number, withMs = false): string {
+  const s = Math.max(0, sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = Math.floor(s % 60);
+  const base = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  return withMs ? `${base},${String(Math.round((s % 1) * 1000)).padStart(3, '0')}` : base;
+}
