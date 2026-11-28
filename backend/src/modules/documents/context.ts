@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { formatTimestamp, normalizeForSearch } from '@summyvoc/shared';
+import { env } from '../../config/env.js';
 import { notFound, prisma } from '../../shared/core.js';
 
 export interface Seg {
@@ -51,7 +52,7 @@ export interface Retrieved {
   mode: 'full' | 'fts' | 'overview';
 }
 
-export const FULL_CONTEXT_CHARS = 24_000;
+export const FULL_CONTEXT_CHARS = env.AI_MAX_INPUT_CHARS;
 
 function toTsQuery(q: string): string | null {
   const words = normalizeForSearch(q).match(/[\p{L}\p{N}]{3,}/gu);
@@ -64,7 +65,7 @@ function toTsQuery(q: string): string | null {
  * Light RAG: short material goes in whole; otherwise PostgreSQL full-text search picks the best
  * segments (plus neighbours for continuity). Falls back to an evenly spread overview.
  */
-export async function retrieveContext(userId: string, recordingIds: string[], query: string, budget = 14_000): Promise<Retrieved> {
+export async function retrieveContext(userId: string, recordingIds: string[], query: string, budget = env.AI_MAX_INPUT_CHARS): Promise<Retrieved> {
   const { recs, segments } = await loadOwnedTranscripts(userId, recordingIds);
   const titles = new Map(recs.map((r) => [r.id, r.title]));
   const total = segments.reduce((a, s) => a + s.text.length, 0);

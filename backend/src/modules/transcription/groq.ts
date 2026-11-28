@@ -34,7 +34,7 @@ export interface WhisperSegment {
 }
 
 function requireKey(): string {
-  if (!env.GROQ_API_KEY) throw new HttpError(503, 'GROQ_API_KEY non configurée côté serveur', 'AI_NOT_CONFIGURED');
+  if (!env.GROQ_API_KEY) throw new HttpError(503, 'Le service d’IA n’est pas configuré sur ce serveur (clé API manquante). Contactez l’administrateur.', 'AI_NOT_CONFIGURED');
   return env.GROQ_API_KEY;
 }
 
@@ -52,13 +52,20 @@ export async function fetchWithRetry(make: () => Promise<Response>, retries = 4)
     }
     if (res && res.status !== 429 && res.status < 500) return res;
     if (attempt >= retries) {
-      if (res?.status === 429) throw tooMany('Limite de débit Groq atteinte, réessayez dans quelques instants.');
+      if (res?.status === 429) throw tooMany('Le service d’IA est momentanément saturé (limite de débit). Réessayez dans quelques instants.');
       throw new HttpError(502, `Erreur du service IA (${res?.status ?? 'réseau'})`, 'AI_ERROR');
     }
     const ra = Number(res?.headers.get('retry-after'));
     await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 30000) : delay);
     delay *= 2;
   }
+}
+
+/** Friendly error from a failed AI response; includes the provider's explanation (never our content). */
+async function aiError(res: Response, what: string): Promise<HttpError> {
+  const detail = ((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message;
+  if (res.status === 413) return new HttpError(502, 'La demande est trop volumineuse pour le service d’IA (limite de taille de l’offre gratuite). Réessayez avec moins de contenu.', 'AI_TOO_LARGE');
+  return new HttpError(502, `${what} (${res.status})${detail ? ` : ${detail.slice(0, 300)}` : ''}`, 'AI_ERROR');
 }
 
 export async function chatComplete(opts: {
@@ -84,7 +91,7 @@ export async function chatComplete(opts: {
       }),
     }),
   );
-  if (!res.ok) throw new HttpError(502, `Génération impossible (${res.status})`, 'AI_ERROR');
+  if (!res.ok) throw await aiError(res, 'Génération impossible');
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
   await logUsage({ userId: opts.userId, kind: 'llm', model, inputTokens: data.usage?.prompt_tokens, outputTokens: data.usage?.completion_tokens });
   return data.choices?.[0]?.message?.content?.trim() ?? '';
@@ -104,10 +111,10 @@ export async function chatStream(opts: {
       method: 'POST',
       signal: opts.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages: opts.messages, temperature: 0.2, max_tokens: 2048, stream: true }),
+      body: JSON.stringify({ model, messages: opts.messages, temperature: 0.2, max_tokens: 1500, stream: true }),
     }),
   );
-  if (!res.ok || !res.body) throw new HttpError(502, `Génération impossible (${res.status})`, 'AI_ERROR');
+  if (!res.ok || !res.body) throw await aiError(res, 'Génération impossible');
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';

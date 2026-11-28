@@ -23,10 +23,10 @@ const sse = (res: Response, event: string, data: unknown) => res.write(`event: $
 async function answer(res: Response, userId: string, conversationId: string, recordingIds: string[], question: string) {
   const ctx = await retrieveContext(userId, recordingIds, question);
   const numbered = ctx.sources.map((s, i) => `[S${i + 1}] (${s.title} @ ${formatTimestamp(s.startSec)}) ${s.text}`).join('\n');
-  const history = await prisma.chatMessage.findMany({ where: { conversationId }, orderBy: { createdAt: 'desc' }, take: 9 });
+  const history = await prisma.chatMessage.findMany({ where: { conversationId }, orderBy: { createdAt: 'desc' }, take: 7 });
   const messages: ChatMessage[] = [
     { role: 'system', content: CHAT_SYSTEM },
-    ...history.reverse().slice(0, -1).map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+    ...history.reverse().slice(0, -1).map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content.slice(0, 1200) })),
     { role: 'user', content: `<transcript>\n${numbered}\n</transcript>\n\nQuestion : ${question}` },
   ];
   sse(res, 'meta', { conversationId, mode: ctx.mode, sources: ctx.sources.map((s, i) => ({ ref: `S${i + 1}`, ...s })) });

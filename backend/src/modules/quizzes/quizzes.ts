@@ -5,6 +5,7 @@ import {
   generateFlashcardsSchema, generateQuizSchema, normalizeForSearch, QUESTION_TYPES, reviewFlashcardSchema,
   submitAttemptSchema, type GenerateQuizInput, type QuizQuestion,
 } from '@summyvoc/shared';
+import { env } from '../../config/env.js';
 import { assertQuota, conflict, h, notFound, parse, prisma, sha256 } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { SAFETY_RULES } from '../documents/documents.js';
@@ -13,7 +14,7 @@ import { enqueue, PermanentError, registerHandler } from '../jobs/queue.js';
 import { ownedRecording } from '../recordings/recordings.js';
 import { chatComplete } from '../transcription/groq.js';
 
-const MAX_SOURCE_CHARS = 28_000; // keeps one request inside free-tier token budgets
+const MAX_SOURCE_CHARS = env.AI_MAX_INPUT_CHARS; // keeps one request inside the provider's tokens-per-request limit
 
 async function sourceFor(userId: string, ids: string[]) {
   const { recs, segments } = await loadOwnedTranscripts(userId, ids);
@@ -73,7 +74,7 @@ registerHandler('GENERATE_QUIZ', async (job: ProcessingJob) => {
   const out = await chatComplete({
     userId: job.userId,
     json: true,
-    maxTokens: 6000,
+    maxTokens: 3500,
     messages: [
       {
         role: 'system',
@@ -110,6 +111,7 @@ registerHandler('GENERATE_FLASHCARDS', async (job: ProcessingJob) => {
   const out = await chatComplete({
     userId: job.userId,
     json: true,
+    maxTokens: 2000,
     messages: [
       {
         role: 'system',

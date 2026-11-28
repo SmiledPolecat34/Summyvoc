@@ -5,6 +5,7 @@ import {
   type GenerateDocumentInput,
 } from '@summyvoc/shared';
 import { z } from 'zod';
+import { env } from '../../config/env.js';
 import { assertQuota, badRequest, conflict, h, notFound, parse, prisma, sha256 } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { enqueue, PermanentError, registerHandler } from '../jobs/queue.js';
@@ -70,7 +71,11 @@ const MAP_SYSTEM = `Tu extrais des notes factuelles d'un fragment de transcripti
 ${SAFETY_RULES}
 Produis une liste à puces dense des faits, décisions, actions (avec responsable/échéance si dits), concepts et définitions, chacun préfixé de son horodatage [hh:mm:ss]. N'ajoute rien qui ne soit pas dans le fragment.`;
 
-const CHUNK_CHARS = 18_000;
+const REDUCE_SYSTEM = `Tu fusionnes des notes factuelles issues de plusieurs fragments d'un même enregistrement en notes plus courtes.
+${SAFETY_RULES}
+Conserve les faits, décisions, actions (responsable/échéance), concepts et horodatages [hh:mm:ss] ; supprime les redondances ; n'ajoute rien.`;
+
+const CHUNK_CHARS = env.AI_MAX_INPUT_CHARS; // one request must fit the provider's tokens-per-request limit
 
 /** Map-reduce for long transcripts so we stay within free-tier token-per-minute limits. */
 async function buildSourceText(userId: string, recordingIds: string[]): Promise<string> {
@@ -79,15 +84,27 @@ async function buildSourceText(userId: string, recordingIds: string[]): Promise<
   const titles = new Map(recs.map((r) => [r.id, r.title]));
   const lines = segments.map((s) => segmentsToPrompt([s], titles));
   const full = lines.join('\n');
-  if (full.length <= CHUNK_CHARS * 1.3) return full;
+  if (full.length <= CHUNK_CHARS) return full;
   const notes: string[] = [];
   for (const chunk of chunkLines(lines, CHUNK_CHARS)) {
     await assertQuota(userId, 'llm').catch((e) => {
       throw new PermanentError((e as Error).message, 'QUOTA');
     });
-    notes.push(await chatComplete({ userId, messages: [{ role: 'system', content: MAP_SYSTEM }, { role: 'user', content: `<transcript>\n${chunk}\n</transcript>` }], maxTokens: 2500 }));
+    notes.push(await chatComplete({ userId, messages: [{ role: 'system', content: MAP_SYSTEM }, { role: 'user', content: `<transcript>\n${chunk}\n</transcript>` }], maxTokens: 1500 }));
   }
-  return `(Notes consolidées d'une longue transcription)\n${notes.join('\n')}`;
+  // Hierarchical reduce: keep merging notes until the whole set fits in a single request.
+  let level = notes;
+  for (let pass = 0; pass < 6 && level.join('\n').length > CHUNK_CHARS; pass++) {
+    const merged: string[] = [];
+    for (const batch of chunkLines(level, CHUNK_CHARS)) {
+      await assertQuota(userId, 'llm').catch((e) => {
+        throw new PermanentError((e as Error).message, 'QUOTA');
+      });
+      merged.push(await chatComplete({ userId, messages: [{ role: 'system', content: REDUCE_SYSTEM }, { role: 'user', content: `<transcript>\n${batch}\n</transcript>` }], maxTokens: 1500 }));
+    }
+    level = merged;
+  }
+  return `(Notes consolidées d'une longue transcription)\n${level.join('\n').slice(0, CHUNK_CHARS)}`;
 }
 
 const stripFence = (s: string) => s.replace(/^```(?:markdown|md)?\n/i, '').replace(/\n```$/, '').trim();
@@ -159,7 +176,7 @@ registerHandler('GENERATE_DOCUMENT', async (job: ProcessingJob, ctx) => {
   const md = stripFence(
     await chatComplete({
       userId: job.userId,
-      maxTokens: 6000,
+      maxTokens: p.length === 'long' || p.level === 'in-depth' ? 3500 : 2500,
       messages: [
         { role: 'system', content: p.type === 'SUMMARY' ? summaryPrompt(p) : studyPrompt(p) },
         { role: 'user', content: `<transcript>\n${source}\n</transcript>` },

@@ -16,6 +16,8 @@ const schema = z.object({
   GROQ_API_KEY: z.string().optional(),
   /** Override only for tests (fake Groq server). */
   GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
+  /** Max characters of source text per AI request. Free tiers cap tokens/request (~8k): keep the default unless your plan allows more. */
+  AI_MAX_INPUT_CHARS: z.coerce.number().int().min(2000).max(200000).default(9000),
   GROQ_TRANSCRIPTION_MODEL: z.string().default('whisper-large-v3-turbo'),
   GROQ_GENERATION_MODEL: z.string().default('openai/gpt-oss-120b'),
   NOTION_CLIENT_ID: z.string().optional(),
