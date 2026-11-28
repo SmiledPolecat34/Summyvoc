@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** Bump when the legal documents change materially: users are asked to accept again. */
+export const CONSENT_VERSION = '2026-11-28';
+
 export const ROLES = ['ADMIN', 'USER'] as const;
 export const RECORDING_SOURCES = ['MICROPHONE', 'SYSTEM', 'TAB', 'MIC_SYSTEM', 'IMPORT'] as const;
 export const ACCEPTED_AUDIO_EXTENSIONS = [

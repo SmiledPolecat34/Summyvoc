@@ -67,7 +67,7 @@ export default function AdminPage() {
         <section className="mt-10"><h2 className="mb-3 text-sm font-semibold">Consommation API (30 jours)</h2>
           <div className="overflow-x-auto rounded-lg border border-line bg-surface"><table className="w-full min-w-[36rem] text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Utilisateur</th><th className="px-2 font-medium">Type</th><th className="px-2 font-medium">Modèle</th><th className="px-2 font-medium">Requêtes</th><th className="px-2 font-medium">Audio</th><th className="px-4 font-medium">Jetons (in/out)</th></tr></thead>
             <tbody className="divide-y divide-line">{stats.data.usage30d.map((u, i) => <tr key={i}><td className="px-4 py-2">{u.user}</td><td className="px-2">{u.kind}</td><td className="px-2 font-mono text-xs">{u.model}</td><td className="px-2 tabular-nums">{u.requests}</td><td className="px-2 tabular-nums">{u.audioMinutes ? `${u.audioMinutes} min` : '—'}</td><td className="px-4 tabular-nums text-muted">{u.inputTokens} / {u.outputTokens}</td></tr>)}</tbody></table></div>
-          <p className="mt-2 text-xs text-muted">Les quotas du fournisseur (Groq) sont globaux à la clé API : ces limites par utilisateur servent à répartir l’usage entre vous.</p>
+          <p className="mt-2 text-xs text-muted">Les quotas du service d’IA sont globaux à la clé API : ces limites par utilisateur servent à répartir l’usage entre vous.</p>
         </section>
       )}
 

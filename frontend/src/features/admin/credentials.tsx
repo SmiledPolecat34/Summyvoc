@@ -31,7 +31,7 @@ Mot de passe temporaire : ${password}
 Quelques repères :
 - Utilise Chrome ou Edge pour enregistrer (micro, son de l'ordinateur ou d'un onglet).
 - Informe toujours les participants avant d'enregistrer une conversation.
-- L'audio est envoyé à Groq pour la transcription puis supprimé du serveur ; le texte reste privé (l'administrateur ne peut pas le lire).
+- L'audio est envoyé à l'IA pour la transcription puis supprimé du serveur ; le texte reste privé (l'administrateur ne peut pas le lire).
 - Tu peux aussi importer un fichier audio ou vidéo depuis « Importer un fichier ».`;
 }
 

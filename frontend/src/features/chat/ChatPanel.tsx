@@ -87,7 +87,7 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
         {msgs.length === 0 && !busy && (
           <div className="py-8">
             <p className="mb-1 font-medium">Interrogez {recordingIds.length > 1 ? `${recordingIds.length} enregistrements` : 'cet enregistrement'}</p>
-            <p className="mb-4 text-sm text-muted">Les réponses s’appuient sur la transcription et citent les passages. Le texte est envoyé à Groq.</p>
+            <p className="mb-4 text-sm text-muted">Les réponses s’appuient sur la transcription et citent les passages. Le texte est envoyé à l’IA.</p>
             <div className="flex flex-wrap gap-2">{suggestions.data?.suggestions.map((s) => <button key={s} disabled={disabled} onClick={() => send(s)} className="rounded-full border border-line px-3 py-1.5 text-sm hover:bg-sunken disabled:opacity-50">{s}</button>)}</div>
             {list.data && list.data.conversations.length > 0 && (
               <div className="mt-6"><p className="mb-2 text-xs font-medium text-muted">Conversations précédentes</p>

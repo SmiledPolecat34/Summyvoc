@@ -2,7 +2,7 @@ import argon2 from 'argon2';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { changePasswordSchema, loginSchema, type Role } from '@summyvoc/shared';
+import { CONSENT_VERSION, changePasswordSchema, loginSchema, type Role } from '@summyvoc/shared';
 import { env, isProd } from '../../config/env.js';
 import {
   forbidden, h, hashToken, logger, newToken, parse, prisma, resolveLimits, tooMany, unauthorized, usageToday,
@@ -216,12 +216,27 @@ authRouter.delete(
   }),
 );
 
+/** Records that the user accepted the current version of the terms / privacy notice / recording duties. */
+authRouter.post(
+  '/consent',
+  requireAuth,
+  h(async (req, res) => {
+    parse(z.object({ version: z.literal(CONSENT_VERSION) }), req.body);
+    const cur = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, select: { preferences: true } });
+    const consent = { version: CONSENT_VERSION, at: new Date().toISOString() };
+    await prisma.user.update({ where: { id: req.user!.id }, data: { preferences: { ...(cur.preferences as object), consent } } });
+    res.json({ consent });
+  }),
+);
+
 authRouter.patch(
   '/preferences',
   requireAuth,
   h(async (req, res) => {
-    const prefs = parse(z.record(z.string(), z.unknown()), req.body);
-    const u = await prisma.user.update({ where: { id: req.user!.id }, data: { preferences: prefs as object } });
+    // Only these keys can be set by the client; consent has its own endpoint. Values are merged, never replaced.
+    const patch = parse(z.object({ tutorialDone: z.boolean().optional() }), req.body);
+    const cur = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, select: { preferences: true } });
+    const u = await prisma.user.update({ where: { id: req.user!.id }, data: { preferences: { ...(cur.preferences as object), ...patch } } });
     res.json({ preferences: u.preferences });
   }),
 );

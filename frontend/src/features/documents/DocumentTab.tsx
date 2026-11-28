@@ -85,7 +85,7 @@ export function DocumentTab({ recordingId, type, ready }: { recordingId: string;
   if (!doc) {
     return (
       <div className="max-w-2xl space-y-5">
-        <p className="text-sm text-muted">{isSummary ? 'Le compte rendu est généré uniquement à partir de la transcription ; rien n’est inventé.' : 'La fiche est structurée selon le sujet détecté dans la transcription.'} Le texte est envoyé à Groq.</p>
+        <p className="text-sm text-muted">{isSummary ? 'Le compte rendu est généré uniquement à partir de la transcription ; rien n’est inventé.' : 'La fiche est structurée selon le sujet détecté dans la transcription.'} Le texte est envoyé à l’IA.</p>
         {options}
         {job.running && <Progress value={job.progress || 15} label="Génération" />}
         <Button variant="primary" onClick={() => void generate()} loading={job.running}><Sparkles className="size-4" />{isSummary ? 'Générer le compte rendu' : 'Générer la fiche'}</Button>

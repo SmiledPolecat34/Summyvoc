@@ -261,7 +261,7 @@ export default function RecordPage() {
 
       <label className="mt-6 flex cursor-pointer items-start gap-2.5 text-sm">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 size-4 accent-[var(--accent)]" />
-        <span>J’ai informé les participants que la conversation est enregistrée et transcrite, et j’ai leur accord lorsque la loi l’exige. <span className="text-muted">L’audio est envoyé temporairement à Groq pour la transcription, puis supprimé du serveur Summyvoc.</span></span>
+        <span>J’ai informé les participants que la conversation est enregistrée et transcrite, et j’ai leur accord lorsque la loi l’exige. <span className="text-muted">L’audio est envoyé temporairement à l’IA pour la transcription, puis supprimé du serveur Summyvoc.</span></span>
       </label>
 
       {phase === 'setup' && (

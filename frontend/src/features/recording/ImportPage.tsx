@@ -33,7 +33,7 @@ export default function ImportPage() {
 
   const patch = (id: number, p: Partial<Item>) => setItems((l) => l.map((i) => (i.id === id ? { ...i, ...p } : i)));
 
-  // Sequential on purpose: keeps server memory and Groq rate limits under control.
+  // Sequential on purpose: keeps server memory and AI rate limits under control.
   const run = async (list: Item[]) => {
     for (const it of list) {
       patch(it.id, { state: 'up' });
@@ -86,7 +86,7 @@ export default function ImportPage() {
           </li>
         ))}
       </ul>
-      <p className="mt-6 text-xs text-muted">Le fichier est stocké temporairement sur le serveur le temps du traitement, envoyé en segments audio compressés à Groq pour la transcription, puis supprimé.</p>
+      <p className="mt-6 text-xs text-muted">Le fichier est stocké temporairement sur le serveur le temps du traitement, envoyé en segments audio compressés à l’IA pour la transcription, puis supprimé.</p>
     </div>
   );
 }
