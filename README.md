@@ -38,21 +38,13 @@ Générer les secrets :
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Base de données (au choix) :
+Lancer tout d'un coup (base PostgreSQL locale embarquée + migrations + API + site) :
 
 ```powershell
-docker compose up -d db                  # PostgreSQL 17 sur le port 5432
-```
-```powershell
-node backend/scripts/dev-db.mjs 54330    # PostgreSQL embarqué (sans Docker) ; adapter DATABASE_URL en conséquence
+npm run dev
 ```
 
-Puis :
-
-```powershell
-npm run db:migrate                       # applique les migrations Prisma
-npm run dev                              # API :3000 + Vite :5173 (proxy /api)
-```
+La base locale est stockée dans `.pg-dev-54330` (ignoré par Git). Pour utiliser votre propre base (Docker, Neon), lancez uniquement l'API et le site avec `npm run dev:app` après `docker compose up -d db` et `npm run db:migrate`.
 
 Ouvrir <http://localhost:5173> et se connecter avec `ADMIN_EMAIL` / `ADMIN_PASSWORD` (créé au premier démarrage uniquement s’il n’existe aucun administrateur).
 

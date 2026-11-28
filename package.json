@@ -6,7 +6,8 @@
   "workspaces": ["packages/*", "backend", "frontend"],
   "engines": { "node": ">=22" },
   "scripts": {
-    "dev": "concurrently -n api,web \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "dev": "node scripts/dev.mjs",
+    "dev:app": "concurrently -n api,web \"npm run dev -w backend\" \"npm run dev -w frontend\"",
     "build": "npm run build -w frontend && npm run build -w backend",
     "typecheck": "npm run typecheck -w packages/shared && npm run typecheck -w backend && npm run typecheck -w frontend",
     "lint": "eslint .",
