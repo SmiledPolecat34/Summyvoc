@@ -1,0 +1,27 @@
+export interface User { id: string; name: string; email: string; role: 'ADMIN' | 'USER'; mustChangePassword: boolean; preferences?: Record<string, unknown> }
+export interface Quota { limits: { dailyAudioMinutes: number; dailyLlmRequests: number }; used: { audioMinutes: number; llmRequests: number } }
+export interface Me { user: User; quota: Quota }
+
+export type RecStatus = 'DRAFT' | 'RECORDING' | 'UPLOADED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+export interface Recording {
+  id: string; title: string; source: string; language: string | null; durationSec: number; status: RecStatus;
+  favorite: boolean; tags: string[]; folderId: string | null; metadata: { error?: string; needsReimport?: boolean }; createdAt: string; updatedAt: string;
+  documents?: { type: string }[]; jobs?: { progress: number; status: string }[];
+}
+export interface Segment { id: string; position: number; startSec: number; endSec: number; text: string; speaker: string | null }
+export interface DocSummary { id: string; type: 'SUMMARY' | 'STUDY_SHEET'; kind: string; title: string; version: number; userEdited: boolean; updatedAt: string }
+export interface Doc extends DocSummary { contentMd: string; recordingId: string; params: Record<string, unknown> }
+export interface DocVersion { id: string; version: number; contentMd: string; source: string; note: string | null; createdAt: string }
+export interface Job { id: string; type: string; status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELED'; progress: number; error: string | null; result?: Record<string, unknown> | null; recordingId?: string | null; createdAt?: string }
+export interface Folder { id: string; name: string; color: string; parentId: string | null; _count?: { recordings: number } }
+export interface ExternalExport { provider: string; contentKind: string; url: string; status: string; syncedAt: string }
+
+export interface QuizQ { id: string; type: 'mcq_single' | 'mcq_multi' | 'true_false' | 'open' | 'cloze'; question: string; options?: string[]; topic?: string }
+export interface QuizResult { id: string; correct: boolean; given: unknown; expected: unknown; explanation: string; topic: string | null; sourceRef: number | null }
+export interface Flashcard { id: string; recordingId: string; front: string; back: string; box: number; sourceRef: number | null; nextReviewAt: string }
+
+export interface SnippetPart { text: string; match: boolean }
+export interface SearchHit { kind: 'recording' | 'transcript' | 'summary' | 'study' | 'folder'; recordingId?: string; folderId?: string; documentId?: string; title: string; startSec?: number; snippet: SnippetPart[]; date: string; language?: string | null }
+
+export interface ChatSource { ref: string; recordingId: string; title: string; startSec: number; endSec: number; text: string }
+export interface ChatMsg { id?: string; role: 'user' | 'assistant'; content: string; sources?: ChatSource[] }

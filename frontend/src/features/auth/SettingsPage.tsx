@@ -1,0 +1,73 @@
+import { useState, type FormEvent } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { api } from '../../services/api';
+import { errMsg, useAuth, useTheme, useToast } from '../../hooks/core';
+import { Button, Dialog, Field, Input, PageHeader, Select } from '../../components/ui';
+
+export default function SettingsPage() {
+  const { me, refresh, logout } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const toast = useToast();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [danger, setDanger] = useState<'purge' | 'delete' | null>(null);
+  const [confirmPw, setConfirmPw] = useState('');
+
+  const change = useMutation({
+    mutationFn: () => api('/auth/change-password', { body: { currentPassword: current, newPassword: next } }),
+    onSuccess: async () => { toast('Mot de passe modifié', 'ok'); setCurrent(''); setNext(''); await refresh(); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+  const erase = useMutation({
+    mutationFn: () => (danger === 'purge' ? api('/auth/me/purge-data', { body: { password: confirmPw } }) : api('/auth/me', { method: 'DELETE', body: { password: confirmPw } })),
+    onSuccess: async () => { setDanger(null); setConfirmPw(''); if (danger === 'delete') await logout().catch(() => undefined); else toast('Toutes vos données ont été supprimées', 'ok'); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+  const submit = (e: FormEvent) => { e.preventDefault(); change.mutate(); };
+
+  return (
+    <div className="max-w-xl">
+      <PageHeader title="Paramètres" />
+      {me?.user.mustChangePassword && <p role="alert" className="mb-6 rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm">Votre mot de passe a été défini par un administrateur : choisissez le vôtre pour continuer.</p>}
+
+      <section className="mb-10">
+        <h2 className="mb-3 font-semibold">Apparence</h2>
+        <Field label="Thème"><Select value={theme} onChange={(e) => setTheme(e.target.value as 'light' | 'dark' | 'system')}><option value="system">Selon le système</option><option value="light">Clair</option><option value="dark">Sombre</option></Select></Field>
+      </section>
+
+      <section className="mb-10">
+        <h2 className="mb-3 font-semibold">Mot de passe</h2>
+        <form onSubmit={submit} className="space-y-3">
+          <Field label="Mot de passe actuel"><Input type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
+          <Field label="Nouveau mot de passe" hint="12 caractères minimum, avec majuscule, minuscule et chiffre."><Input type="password" autoComplete="new-password" required minLength={12} value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+          <Button type="submit" variant="primary" loading={change.isPending}>Modifier</Button>
+        </form>
+      </section>
+
+      <section className="mb-10">
+        <h2 className="mb-3 font-semibold">Confidentialité</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted">
+          <li>L’audio est transmis à <strong className="text-ink">Groq</strong> (transcription), en segments compressés, puis supprimé du serveur Summyvoc. Aucun audio ni vidéo n’est conservé.</li>
+          <li>Le texte des transcriptions est envoyé à <strong className="text-ink">Groq</strong> pour les comptes rendus, fiches, quiz et chats.</li>
+          <li>Si vous connectez <strong className="text-ink">Notion</strong>, les contenus que vous exportez lui sont envoyés. Le jeton est chiffré.</li>
+          <li>Les administrateurs voient des statistiques d’usage, jamais le contenu de vos enregistrements.</li>
+          <li>Informez toujours les participants avant d’enregistrer une conversation.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2 className="mb-3 font-semibold text-danger">Zone sensible</h2>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="danger" onClick={() => setDanger('purge')}>Supprimer toutes mes données</Button>
+          <Button variant="danger" onClick={() => setDanger('delete')}>Supprimer mon compte</Button>
+        </div>
+      </section>
+
+      <Dialog open={danger !== null} onClose={() => setDanger(null)} title={danger === 'purge' ? 'Supprimer toutes mes données' : 'Supprimer mon compte'}>
+        <p className="mb-3 text-sm">{danger === 'purge' ? 'Enregistrements, transcriptions, documents, quiz, flashcards, conversations et intégrations seront supprimés définitivement. Votre compte est conservé.' : 'Votre compte et toutes vos données seront supprimés définitivement.'} Cette action est irréversible.</p>
+        <Field label="Confirmez avec votre mot de passe"><Input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} autoComplete="current-password" /></Field>
+        <div className="mt-4 flex justify-end gap-2"><Button onClick={() => setDanger(null)}>Annuler</Button><Button variant="danger" disabled={!confirmPw} loading={erase.isPending} onClick={() => erase.mutate()}>Supprimer définitivement</Button></div>
+      </Dialog>
+    </div>
+  );
+}
