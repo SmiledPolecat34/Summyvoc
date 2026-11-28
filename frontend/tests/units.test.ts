@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { hasAnswers, hideAnswers } from '../src/features/documents/answers';
 import { diffLines } from '../src/features/documents/VersionsTab';
 import { fmtClock, fmtDuration } from '../src/hooks/core';
 import { capabilities, CaptureError, openCapture, pickMime, readLevel } from '../src/features/recording/capture';
@@ -61,5 +62,20 @@ describe('capture audio : vérification des capacités réelles', () => {
     const buf = new Uint8Array(new ArrayBuffer(256));
     expect(readLevel(silent, buf)).toBe(0);
     expect(readLevel(loud, buf)).toBeGreaterThan(0.9);
+  });
+});
+
+describe('fiches : corrigés des questions', () => {
+  const md = '## Questions d\'examen avec corrigés\n\n**Question 1.** Qu\'est-ce que la bêta ?\n\n> **Corrigé :** Une version de test lancée en mars [00:01:02].\n\n**Question 2.** Qui embauche-t-on ?\n\n> **Corrigé :** Un designer [00:02:10].\n\n## Suite\nTexte.';
+  it('détecte et masque uniquement les corrigés, en gardant les questions et le reste', () => {
+    expect(hasAnswers(md)).toBe(true);
+    expect(hasAnswers('## Rien\nTexte')).toBe(false);
+    const hidden = hideAnswers(md);
+    expect(hidden).toContain('**Question 1.**');
+    expect(hidden).toContain('**Question 2.**');
+    expect(hidden).toContain('## Suite');
+    expect(hidden).not.toContain('Une version de test');
+    expect(hidden).not.toContain('Un designer');
+    expect(hidden.match(/Corrigé masqué/g)).toHaveLength(2);
   });
 });

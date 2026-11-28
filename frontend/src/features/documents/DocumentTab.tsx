@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Pencil, RefreshCw, Sparkles } from 'lucide-react';
+import { Check, Eye, EyeOff, Pencil, RefreshCw, Sparkles } from 'lucide-react';
 import { SUMMARY_KINDS } from '@summyvoc/shared';
 import { ApiError, api } from '../../services/api';
 import type { Doc } from '../../services/types';
@@ -8,6 +8,7 @@ import { errMsg, useToast } from '../../hooks/core';
 import { useRunJob } from '../../hooks/jobs';
 import { Button, Dialog, EmptyState, Field, Input, JobProgress, Markdown, Select, Skeleton, Textarea } from '../../components/ui';
 import { DocEditor } from './DocEditor';
+import { hasAnswers, hideAnswers } from './answers';
 
 const KIND_LABEL: Record<string, string> = {
   meeting: 'Réunion professionnelle', daily: 'Daily meeting', interview: 'Entretien', lecture: 'Cours universitaire', training: 'Formation', video: 'Vidéo',
@@ -28,6 +29,7 @@ export function DocumentTab({ recordingId, type, ready }: { recordingId: string;
   const [level, setLevel] = useState('intermediate');
   const [instructions, setInstructions] = useState('');
   const [editing, setEditing] = useState(false);
+  const [showAnswers, setShowAnswers] = useState(true);
   const [draft, setDraft] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [section, setSection] = useState<string | null>(null);
@@ -122,7 +124,10 @@ export function DocumentTab({ recordingId, type, ready }: { recordingId: string;
       </div>
 
       <div className="mb-4 empty:hidden"><JobProgress job={job} label="Génération" /></div>
-      {editing ? <DocEditor value={draft} onChange={setDraft} /> : <Markdown>{doc.contentMd}</Markdown>}
+      {!editing && type === 'STUDY_SHEET' && hasAnswers(doc.contentMd) && (
+        <div className="mb-4"><Button size="sm" onClick={() => setShowAnswers((v) => !v)} aria-pressed={showAnswers}>{showAnswers ? <><EyeOff className="size-3.5" />Masquer les corrigés</> : <><Eye className="size-3.5" />Afficher les corrigés</>}</Button></div>
+      )}
+      {editing ? <DocEditor value={draft} onChange={setDraft} /> : <Markdown>{type === 'STUDY_SHEET' && !showAnswers ? hideAnswers(doc.contentMd) : doc.contentMd}</Markdown>}
 
       <Dialog open={confirm} onClose={() => setConfirm(false)} title="Écraser vos modifications ?">
         <p className="text-sm">Ce document contient des modifications manuelles. La régénération les remplacera, mais l’ancienne version restera disponible dans l’historique.</p>

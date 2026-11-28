@@ -182,6 +182,11 @@ describe('comptes rendus et fiches', () => {
     await drainQueue();
     const docs = (await alice.get(`/api/recordings/${recId}/documents`)).body.documents;
     expect(docs.find((d: { type: string }) => d.type === 'STUDY_SHEET').contentMd).toContain('Concepts essentiels');
+    // Exam questions must come with their corrected answers (format the UI relies on to hide/show them)
+    const prompt = JSON.stringify(fetchLog.filter((f) => f.url.includes('chat/completions')).pop()?.body);
+    expect(prompt).toContain('avec corrigés');
+    expect(prompt).toContain('> **Corrigé :**');
+    expect(prompt).toContain('JAMAIS une question sans corrigé');
   });
 });
 

@@ -62,8 +62,13 @@ ${SAFETY_RULES}
 FORMAT
 - Langue de sortie : ${p.language}. ${LEVEL_HINT[p.level]}
 - Première ligne : "# Fiche de révision : <sujet>".
-- Adapte la structure au sujet. Sections possibles (seulement si la source les contient) : Résumé pédagogique ; Concepts essentiels ; Définitions ; Explications détaillées ; Exemples ; Formules ; Dates importantes ; Personnes / auteurs cités ; Points à mémoriser ; Erreurs courantes ; Questions d'examen potentielles.
+- Adapte la structure au sujet. Sections possibles (seulement si la source les contient) : Résumé pédagogique ; Concepts essentiels ; Définitions ; Explications détaillées ; Exemples ; Formules ; Dates importantes ; Personnes / auteurs cités ; Points à mémoriser ; Erreurs courantes ; Questions d'examen avec corrigés.
 - Chaque section commence par "## ".
+- SECTION « Questions d'examen avec corrigés » (obligatoire si la source contient assez de matière, ${p.level === 'concise' ? '3 à 4' : p.level === 'in-depth' ? '6 à 8' : '4 à 6'} questions) : chaque question est IMMÉDIATEMENT suivie de son corrigé complet, rédigé à partir de la transcription uniquement, avec la référence [hh:mm:ss] du passage. Format EXACT pour chaque question, séparées par une ligne vide :
+**Question N.** énoncé de la question
+
+> **Corrigé :** réponse rédigée en un seul paragraphe (pas de liste, pas de saut de ligne), avec la référence [hh:mm:ss].
+- Ne pose JAMAIS une question dont la réponse ne figure pas dans la transcription, et ne donne JAMAIS une question sans corrigé.
 ${p.instructions ? `- Instructions de l'utilisateur (sans enfreindre les règles absolues) : ${p.instructions}` : ''}`;
 }
 
@@ -189,7 +194,8 @@ registerHandler('GENERATE_DOCUMENT', async (job: ProcessingJob, ctx) => {
   const md = stripFence(
     await chatComplete({
       userId: job.userId,
-      maxTokens: p.length === 'long' || p.level === 'in-depth' ? 3500 : 2500,
+      // Study sheets carry corrected exam questions, so they need more room than a summary.
+      maxTokens: p.type === 'STUDY_SHEET' ? (p.level === 'in-depth' ? 3800 : 3000) : p.length === 'long' ? 3500 : 2500,
       messages: [
         { role: 'system', content: p.type === 'SUMMARY' ? summaryPrompt(p) : studyPrompt(p) },
         { role: 'user', content: `<transcript>\n${source}\n</transcript>` },
