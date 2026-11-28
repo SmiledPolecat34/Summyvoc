@@ -5,6 +5,23 @@ import { HttpError, logUsage, tooMany } from '../../shared/core.js';
 
 const BASE = env.GROQ_BASE_URL;
 
+const LANG_NAMES: Record<string, string> = {
+  english: 'en', chinese: 'zh', german: 'de', spanish: 'es', russian: 'ru', korean: 'ko', french: 'fr', japanese: 'ja',
+  portuguese: 'pt', turkish: 'tr', polish: 'pl', catalan: 'ca', dutch: 'nl', arabic: 'ar', swedish: 'sv', italian: 'it',
+  indonesian: 'id', hindi: 'hi', finnish: 'fi', vietnamese: 'vi', hebrew: 'he', ukrainian: 'uk', greek: 'el', malay: 'ms',
+  czech: 'cs', romanian: 'ro', danish: 'da', hungarian: 'hu', tamil: 'ta', norwegian: 'no', thai: 'th', urdu: 'ur',
+  croatian: 'hr', bulgarian: 'bg', lithuanian: 'lt', latin: 'la', persian: 'fa', slovak: 'sk', slovenian: 'sl', serbian: 'sr',
+  latvian: 'lv', estonian: 'et', basque: 'eu', galician: 'gl', welsh: 'cy', icelandic: 'is', swahili: 'sw', afrikaans: 'af',
+};
+
+/** Whisper reports languages by English name ("French") but only accepts ISO codes ("fr") as input. */
+export function toIsoLanguage(lang?: string | null): string | undefined {
+  const v = lang?.trim().toLowerCase();
+  if (!v) return undefined;
+  if (/^[a-z]{2,3}$/.test(v)) return v;
+  return LANG_NAMES[v];
+}
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -138,7 +155,8 @@ export async function transcribeFile(opts: {
     form.append('response_format', 'verbose_json');
     form.append('timestamp_granularities[]', 'segment');
     form.append('temperature', '0');
-    if (opts.language) form.append('language', opts.language);
+    const lang = toIsoLanguage(opts.language);
+    if (lang) form.append('language', lang);
     return fetch(`${BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
   });
   if (!res.ok) {
@@ -151,5 +169,5 @@ export async function transcribeFile(opts: {
   const segments = (data.segments ?? (data.text ? [{ start: 0, end: opts.durationSec, text: data.text }] : []))
     .map((s) => ({ start: s.start, end: s.end, text: s.text.trim() }))
     .filter((s) => s.text.length > 0);
-  return { segments, language: data.language ?? opts.language ?? '' };
+  return { segments, language: toIsoLanguage(data.language) ?? toIsoLanguage(opts.language) ?? '' };
 }

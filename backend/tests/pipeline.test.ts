@@ -40,7 +40,7 @@ describe('import → transcription', () => {
     await drainQueue();
     const rec = (await alice.get(`/api/recordings/${recId}`)).body.recording;
     expect(rec.status).toBe('COMPLETED');
-    expect(rec.language).toBe('french');
+    expect(rec.language).toBe('fr');
     expect(rec.durationSec).toBeGreaterThan(2);
     const segs = (await alice.get(`/api/recordings/${recId}/transcript`)).body.segments;
     expect(segs).toHaveLength(2);
@@ -76,6 +76,9 @@ describe('import → transcription', () => {
     const id = res.body.recording.id as string;
     const segs = (await alice.get(`/api/recordings/${id}/transcript`)).body.segments as { startSec: number }[];
     expect(segs).toHaveLength(4);
+    // Regression: the language detected on piece 1 ("french") must be sent to piece 2 as an ISO code, which Groq requires.
+    const langs = fetchLog.filter((f) => f.url.includes('audio/transcriptions')).slice(-2).map((f) => (f.body as FormData).get('language'));
+    expect(langs[1]).toBe('fr');
     expect(segs[2]!.startSec).toBeGreaterThanOrEqual(599.9);
     expect(segs[2]!.startSec).toBeLessThanOrEqual(600.1);
     const sorted = [...segs].sort((a, b) => a.startSec - b.startSec);
@@ -193,7 +196,7 @@ describe('recherche globale', () => {
   });
 
   it('applique les filtres langue / type / dossier', async () => {
-    expect((await alice.get('/api/search').query({ q: 'budget', language: 'english' })).body.results).toHaveLength(0);
+    expect((await alice.get('/api/search').query({ q: 'budget', language: 'en' })).body.results).toHaveLength(0);
     expect((await alice.get('/api/search').query({ q: 'budget', types: 'summary' })).body.results.every((x: { kind: string }) => x.kind === 'summary')).toBe(true);
     const folder = (await post(alice, '/api/folders', { name: 'Projets', color: '#336699' })).body.folder;
     expect((await alice.get('/api/search').query({ q: 'budget', folderId: folder.id })).body.results).toHaveLength(0);

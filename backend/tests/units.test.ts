@@ -3,6 +3,7 @@ import { normalizeForSearch } from '@summyvoc/shared';
 import { decrypt, encrypt } from '../src/shared/core.js';
 import { toPlainText, toSrt, quizToMarkdown } from '../src/modules/exports/exports.js';
 import { markdownToNotionBlocks } from '../src/modules/integrations/notion.js';
+import { toIsoLanguage } from '../src/modules/transcription/groq.js';
 import { gradeQuestion, normalizeQuestion } from '../src/modules/quizzes/quizzes.js';
 import { splitSections } from '../src/modules/documents/documents.js';
 import { makeSnippet, queryWords } from '../src/modules/search/search.js';
@@ -103,5 +104,15 @@ describe('documents', () => {
     const chunks = chunkLines(Array.from({ length: 50 }, (_, i) => `ligne ${i} `.repeat(5)), 300);
     expect(chunks.every((c) => c.length <= 300)).toBe(true);
     expect(chunks.join('\n').split('\n')).toHaveLength(50);
+  });
+});
+
+describe('langues Whisper', () => {
+  it('convertit les noms renvoyés par Whisper en codes ISO acceptés en entrée', () => {
+    expect(toIsoLanguage('French')).toBe('fr');
+    expect(toIsoLanguage('english')).toBe('en');
+    expect(toIsoLanguage('fr')).toBe('fr');
+    expect(toIsoLanguage('Klingon')).toBeUndefined();
+    expect(toIsoLanguage('')).toBeUndefined();
   });
 });

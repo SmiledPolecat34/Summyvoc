@@ -70,7 +70,7 @@ function Palette({ onClose }: { onClose: () => void }) {
           ))}
           <span className="mx-1 h-4 w-px bg-line" />
           <select aria-label="Langue" value={lang} onChange={(e) => setLang(e.target.value)} className="rounded-md bg-transparent px-1 py-1 text-muted">
-            <option value="">Toutes langues</option><option value="french">Français</option><option value="english">Anglais</option><option value="spanish">Espagnol</option><option value="german">Allemand</option>
+            <option value="">Toutes langues</option><option value="fr">Français</option><option value="en">Anglais</option><option value="es">Espagnol</option><option value="de">Allemand</option>
           </select>
           <input aria-label="Depuis le" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-md bg-transparent px-1 py-1 text-muted" />
           <select aria-label="Tri" value={sort} onChange={(e) => setSort(e.target.value as 'relevance' | 'date')} className="ml-auto rounded-md bg-transparent px-1 py-1 text-muted">
