@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Mic, Plug, Star, Upload } from 'lucide-react';
+import { Mic, Plug, Star, Upload } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Job, Quota, Recording } from '../../services/types';
-import { fmtDate, fmtDuration, fmtIn, useAuth } from '../../hooks/core';
+import { fmtDate, fmtDuration, useAuth } from '../../hooks/core';
 import { QuotaPanel } from './QuotaPanel';
+import { JobDetail } from '../jobs/JobDetail';
+import { JobItem } from '../jobs/JobsPage';
 import { Badge, Button, EmptyState, PageHeader, Skeleton, StatusBadge } from '../../components/ui';
 
 interface Dash {
@@ -22,11 +25,10 @@ const Stat = ({ label, value, hint }: { label: string; value: string | number; h
   </div>
 );
 
-const JOB_LABEL: Record<string, string> = { TRANSCRIBE: 'Transcription', GENERATE_DOCUMENT: 'Génération de document', GENERATE_QUIZ: 'Génération du quiz', GENERATE_FLASHCARDS: 'Génération des flashcards', NOTION_EXPORT: 'Export Notion' };
-
 export default function Dashboard() {
   const { me } = useAuth();
-  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dash>('/dashboard'), refetchInterval: (s) => (s.state.data?.jobs.some((j) => j.status !== 'FAILED') ? 4000 : false) });
+  const [openJob, setOpenJob] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dash>('/dashboard'), refetchInterval: (s) => (s.state.data?.jobs.some((j) => j.status !== 'FAILED') ? 2000 : false) });
   const d = q.data;
 
   return (
@@ -47,17 +49,11 @@ export default function Dashboard() {
 
           {d.jobs.length > 0 && (
             <section aria-label="Traitements">
-              <h2 className="mb-3 text-sm font-semibold">Traitements</h2>
+              <div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-semibold">Traitements</h2><Link to="/jobs" className="text-xs text-accent">Tout voir</Link></div>
               <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-                {d.jobs.map((j) => (
-                  <li key={j.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                    <span className="flex-1">{JOB_LABEL[j.type] ?? j.type}</span>
-                    {j.status === 'FAILED' ? <span className="max-w-xs truncate text-xs text-danger">{j.error}</span> : j.status === 'WAITING_QUOTA' ? <span className="text-xs text-warn">reprise {fmtIn(j.runAfter)}</span> : <span className="text-xs text-muted">{j.progress} %</span>}
-                    <StatusBadge status={j.status} />
-                    {j.recordingId && <Link className="text-accent" to={`/recordings/${j.recordingId}`} aria-label="Ouvrir"><ArrowRight className="size-4" /></Link>}
-                  </li>
-                ))}
+                {d.jobs.map((j) => <JobItem key={j.id} j={j} onOpen={setOpenJob} />)}
               </ul>
+              <p className="mt-2 text-xs text-muted">Cliquez sur un traitement pour voir où il en est, en direct.</p>
             </section>
           )}
 
@@ -100,6 +96,7 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+      <JobDetail jobId={openJob} onClose={() => setOpenJob(null)} />
     </>
   );
 }

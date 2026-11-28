@@ -12,7 +12,7 @@ export interface Segment { id: string; position: number; startSec: number; endSe
 export interface DocSummary { id: string; type: 'SUMMARY' | 'STUDY_SHEET'; kind: string; title: string; version: number; userEdited: boolean; updatedAt: string }
 export interface Doc extends DocSummary { contentMd: string; recordingId: string; params: Record<string, unknown> }
 export interface DocVersion { id: string; version: number; contentMd: string; source: string; note: string | null; createdAt: string }
-export interface Job { id: string; type: string; status: 'QUEUED' | 'RUNNING' | 'WAITING_QUOTA' | 'COMPLETED' | 'FAILED' | 'CANCELED'; runAfter?: string; progress: number; error: string | null; result?: Record<string, unknown> | null; recordingId?: string | null; createdAt?: string }
+export interface Job { id: string; type: string; updatedAt?: string; attempts?: number; maxAttempts?: number; recording?: { id: string; title: string; status: string } | null; status: 'QUEUED' | 'RUNNING' | 'WAITING_QUOTA' | 'COMPLETED' | 'FAILED' | 'CANCELED'; runAfter?: string; progress: number; error: string | null; result?: Record<string, unknown> | null; recordingId?: string | null; createdAt?: string }
 export interface Folder { id: string; name: string; color: string; parentId: string | null; _count?: { recordings: number } }
 export interface ExternalExport { provider: string; contentKind: string; url: string; status: string; syncedAt: string }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, CircleHelp, FileText, FolderClosed, GraduationCap, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
+import { Activity, BookOpen, CircleHelp, FileText, FolderClosed, GraduationCap, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
 import { useAuth, useHotkey, useTheme } from '../hooks/core';
 import { CommandPalette } from '../features/search/CommandPalette';
 import { Tour, TUTORIAL_EVENT } from '../features/help/Tour';
@@ -19,6 +19,7 @@ const NAV = [
   { to: '/study-sheets', label: 'Fiches de révision', icon: GraduationCap },
   { to: '/study', label: 'Quiz et flashcards', icon: Monitor },
   { to: '/chat', label: 'Chat IA', icon: MessageSquare },
+  { to: '/jobs', label: 'Traitements', icon: Activity },
   { group: 'Organisation' },
   { to: '/favorites', label: 'Favoris', icon: Star },
   { to: '/folders', label: 'Dossiers', icon: FolderClosed },

@@ -47,6 +47,7 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
     });
   }
 
+  await ctx.progress(2, { step: 'Préparation de l’audio : extraction du son et découpage' });
   const partsDir = join(recordingDir(recordingId), 'parts');
   let parts;
   try {
@@ -64,6 +65,7 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]!;
     if (i < prevDone) continue;
+    await ctx.progress((i / parts.length) * 95, { donePieces: i, totalPieces: parts.length, step: `Transcription du morceau ${i + 1} sur ${parts.length}` });
     const dur = await probeDuration(part.path);
     const { segments, language: detected } = await transcribeFile({ userId: job.userId, path: part.path, language, durationSec: dur });
     if (!language && detected) language = detected;
@@ -83,7 +85,7 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
         })),
       });
     });
-    await ctx.progress(((i + 1) / parts.length) * 95, { donePieces: i + 1 });
+    await ctx.progress(((i + 1) / parts.length) * 95, { donePieces: i + 1, totalPieces: parts.length, step: `Morceau ${i + 1} sur ${parts.length} transcrit` });
   }
 
   const last = await prisma.transcriptSegment.findFirst({ where: { recordingId }, orderBy: { endSec: 'desc' } });

@@ -66,6 +66,10 @@ export function JobProgress({ job, label }: { job: { running: boolean; progress:
   ) : <Progress value={job.progress || 15} label={label} />;
 }
 
+export function ProgressMini({ value }: { value: number }) {
+  return <div className="h-1 overflow-hidden rounded-full bg-sunken" aria-hidden><div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.min(100, Math.max(3, value))}%` }} /></div>;
+}
+
 export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center rounded-xl border border-dashed border-line px-6 py-14 text-center">

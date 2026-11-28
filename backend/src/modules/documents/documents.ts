@@ -101,12 +101,14 @@ async function buildSourceText(userId: string, recordingIds: string[], ctx?: Job
       throw new PermanentError((e as Error).message, 'QUOTA');
     });
     notes.push(await memoized(ctx, `map:${chunk}`, () => chatComplete({ userId, messages: [{ role: 'system', content: MAP_SYSTEM }, { role: 'user', content: `<transcript>\n${chunk}\n</transcript>` }], maxTokens: 1500 })));
-    await ctx?.progress(10 + (notes.length / Math.max(1, Math.ceil(full.length / CHUNK_CHARS))) * 40);
+    const total = Math.max(1, Math.ceil(full.length / CHUNK_CHARS));
+    await ctx?.progress(10 + (notes.length / total) * 40, { step: `Analyse du texte : partie ${notes.length} sur ${total}` });
   }
   // Hierarchical reduce: keep merging notes until the whole set fits in a single request.
   let level = notes;
   for (let pass = 0; pass < 6 && level.join('\n').length > CHUNK_CHARS; pass++) {
     const merged: string[] = [];
+    await ctx?.progress(52, { step: `Fusion des notes (étape ${pass + 1})` });
     for (const batch of chunkLines(level, CHUNK_CHARS)) {
       await assertQuota(userId, 'llm').catch((e) => {
         throw new PermanentError((e as Error).message, 'QUOTA');
@@ -156,7 +158,7 @@ registerHandler('GENERATE_DOCUMENT', async (job: ProcessingJob, ctx) => {
 
   const existing = await prisma.document.findUnique({ where: { recordingId_type: { recordingId, type: p.type } } });
   const source = await buildSourceText(job.userId, [recordingId], ctx);
-  await ctx.progress(50);
+  await ctx.progress(60, { step: 'Rédaction du document' });
 
   // --- Section regeneration: only the targeted section is replaced; the rest is untouched.
   if (p.sectionHeading) {
@@ -297,15 +299,5 @@ documentsRouter.delete(
     const d = await ownedDocument(req.user!.id, String(req.params.id));
     await prisma.document.delete({ where: { id: d.id } });
     res.status(204).end();
-  }),
-);
-
-/* job polling (owner only) */
-documentsRouter.get(
-  '/jobs/:id',
-  h(async (req, res) => {
-    const job = await prisma.processingJob.findFirst({ where: { id: String(req.params.id), userId: req.user!.id }, omit: { payload: true } });
-    if (!job) throw notFound();
-    res.json({ job });
   }),
 );

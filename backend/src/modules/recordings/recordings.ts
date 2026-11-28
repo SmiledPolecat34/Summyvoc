@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import express, { Router } from 'express';
@@ -11,7 +10,8 @@ import {
 import { env } from '../../config/env.js';
 import { HttpError, badRequest, conflict, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
-import { enqueue, kick, resumeNow } from '../jobs/queue.js';
+import { enqueue, resumeNow } from '../jobs/queue.js';
+import { retryFailedJob } from '../jobs/retry.js';
 import { ensureRecordingDir, recordingDir, removeRecordingDir } from '../transcription/handler.js';
 
 export const recordingsRouter = Router();
@@ -276,14 +276,8 @@ recordingsRouter.post(
     }
     if (rec.status !== 'FAILED') throw conflict('Seules les transcriptions en échec ou en pause peuvent être relancées');
     const last = await prisma.processingJob.findFirst({ where: { recordingId: rec.id, type: 'TRANSCRIBE' }, orderBy: { createdAt: 'desc' } });
-    const payload = (last?.payload ?? {}) as { sourcePath?: string; language?: string | null };
-    if (!payload.sourcePath || !existsSync(payload.sourcePath)) {
-      throw new HttpError(409, 'Le fichier audio temporaire n’existe plus : réimportez-le pour relancer la transcription.', 'FILE_LOST');
-    }
-    const donePieces = Number((last?.result as { donePieces?: number } | null)?.donePieces ?? 0);
-    await prisma.recording.update({ where: { id: rec.id }, data: { status: 'UPLOADED', metadata: {} } });
-    const job = await prisma.processingJob.create({ data: { userId: req.user!.id, recordingId: rec.id, type: 'TRANSCRIBE', payload, result: { donePieces } } });
-    kick();
+    if (!last) throw new HttpError(409, 'Aucun traitement à relancer : réimportez le fichier.', 'FILE_LOST');
+    const job = await retryFailedJob(req.user!.id, last);
     res.status(202).json({ job });
   }),
 );

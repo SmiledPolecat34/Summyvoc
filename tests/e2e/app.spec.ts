@@ -242,3 +242,23 @@ test('7. tutoriel interactif : surbrillance des vrais éléments, avance quand o
   await expect(tour).toBeHidden();
   await ctx.close();
 });
+
+test('8. traitements : liste cliquable, détail en direct avec étape, avancement et lien vers l’enregistrement', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const p = await ctx.newPage();
+  await login(p, E2E.adminEmail, E2E.adminPassword);
+  await p.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Traitements' }).click();
+  await expect(p.getByRole('heading', { name: 'Traitements' })).toBeVisible();
+  const first = p.getByRole('button', { name: /Voir le détail : Transcription/ }).first();
+  await expect(first).toBeVisible();
+  await first.click();
+  const dlg = p.getByRole('dialog', { name: 'Détail du traitement' });
+  await expect(dlg).toContainText('Transcription');
+  await expect(dlg).toContainText('Terminé');
+  await expect(dlg).toContainText('100 %');
+  await expect(dlg).toContainText('Tentatives');
+  await expect(dlg.getByRole('link').first()).toBeVisible(); // link to the recording
+  await dlg.getByRole('button', { name: 'Fermer' }).click();
+  await expect(dlg).toBeHidden();
+  await ctx.close();
+});
