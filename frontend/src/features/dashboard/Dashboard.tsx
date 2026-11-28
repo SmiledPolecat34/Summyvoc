@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Mic, Plug, Star, Upload } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Job, Quota, Recording } from '../../services/types';
-import { fmtDate, fmtDuration, useAuth } from '../../hooks/core';
+import { fmtDate, fmtDuration, fmtIn, useAuth } from '../../hooks/core';
+import { QuotaPanel } from './QuotaPanel';
 import { Badge, Button, EmptyState, PageHeader, Skeleton, StatusBadge } from '../../components/ui';
 
 interface Dash {
@@ -51,7 +52,7 @@ export default function Dashboard() {
                 {d.jobs.map((j) => (
                   <li key={j.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                     <span className="flex-1">{JOB_LABEL[j.type] ?? j.type}</span>
-                    {j.status === 'FAILED' ? <span className="max-w-xs truncate text-xs text-danger">{j.error}</span> : <span className="text-xs text-muted">{j.progress} %</span>}
+                    {j.status === 'FAILED' ? <span className="max-w-xs truncate text-xs text-danger">{j.error}</span> : j.status === 'WAITING_QUOTA' ? <span className="text-xs text-warn">reprise {fmtIn(j.runAfter)}</span> : <span className="text-xs text-muted">{j.progress} %</span>}
                     <StatusBadge status={j.status} />
                     {j.recordingId && <Link className="text-accent" to={`/recordings/${j.recordingId}`} aria-label="Ouvrir"><ArrowRight className="size-4" /></Link>}
                   </li>
@@ -81,6 +82,8 @@ export default function Dashboard() {
             )}
           </section>
 
+          <section aria-label="Quotas du service d’IA"><h2 className="mb-3 text-sm font-semibold">Quotas du service d’IA</h2><QuotaPanel /></section>
+
           <div className="grid gap-10 md:grid-cols-2">
             <section aria-label="Favoris">
               <h2 className="mb-3 text-sm font-semibold">Favoris</h2>
@@ -91,7 +94,7 @@ export default function Dashboard() {
             <section aria-label="Intégrations et quotas">
               <h2 className="mb-3 text-sm font-semibold">Intégrations</h2>
               {d.integrations.length === 0 ? <p className="flex items-center gap-2 text-sm text-muted"><Plug className="size-4" />Aucune intégration connectée. <Link to="/integrations" className="text-accent">Configurer</Link></p> : d.integrations.map((i) => <p key={i.provider} className="text-sm"><Badge tone="ok">Connecté</Badge> <span className="ml-1 capitalize">{i.provider}</span> <span className="text-muted">{i.workspaceName}</span></p>)}
-              <h2 className="mb-2 mt-6 text-sm font-semibold">Quotas du jour</h2>
+              <h2 className="mb-2 mt-6 text-sm font-semibold">Votre allocation du jour</h2>
               <p className="text-sm text-muted">Transcription : {Math.round(d.quota.used.audioMinutes)} / {d.quota.limits.dailyAudioMinutes} min · Requêtes IA : {d.quota.used.llmRequests} / {d.quota.limits.dailyLlmRequests}</p>
             </section>
           </div>

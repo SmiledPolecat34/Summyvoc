@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Loader2, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import { fmtHour, fmtIn } from '../hooks/core';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -55,6 +56,14 @@ export function Progress({ value, label }: { value: number; label?: string }) {
       <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${Math.min(100, Math.max(2, value))}%` }} />
     </div>
   );
+}
+
+/** Progress of a server job; explains clearly when it is paused until an AI quota window reopens. */
+export function JobProgress({ job, label }: { job: { running: boolean; progress: number; paused: boolean; resumeAt?: string }; label: string }) {
+  if (!job.running) return null;
+  return job.paused ? (
+    <p role="status" className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm text-warn">Quota du service d’IA atteint : {label.toLowerCase()} en pause, reprise automatique {fmtIn(job.resumeAt)}{job.resumeAt ? ` (vers ${fmtHour(job.resumeAt)})` : ''}. Gardez l’application ouverte ; la progression déjà faite est conservée.</p>
+  ) : <Progress value={job.progress || 15} label={label} />;
 }
 
 export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
@@ -148,8 +157,9 @@ export function Markdown({ children, onCite }: { children: string; onCite?: (ref
 
 export const StatusBadge = ({ status }: { status: string }) => {
   const map: Record<string, ['neutral' | 'ok' | 'warn' | 'danger' | 'accent', string]> = {
-    COMPLETED: ['ok', 'Terminé'], PROCESSING: ['accent', 'En cours'], UPLOADED: ['accent', 'En file'], RECORDING: ['warn', 'Enregistrement'],
-    FAILED: ['danger', 'Échec'], DRAFT: ['neutral', 'Brouillon'], QUEUED: ['accent', 'En file'], RUNNING: ['accent', 'En cours'],
+    COMPLETED: ['ok', 'Terminé'], PROCESSING: ['accent', 'En traitement'], UPLOADED: ['accent', 'En attente'], RECORDING: ['warn', 'Enregistrement'],
+    FAILED: ['danger', 'Échec définitif'], DRAFT: ['neutral', 'Brouillon'], QUEUED: ['accent', 'En attente'], RUNNING: ['accent', 'En traitement'],
+    QUOTA_WAIT: ['warn', 'Quota atteint'], WAITING_QUOTA: ['warn', 'Quota atteint'],
   };
   const [tone, label] = map[status] ?? ['neutral', status];
   return <Badge tone={tone}>{label}</Badge>;

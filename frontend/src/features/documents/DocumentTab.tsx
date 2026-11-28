@@ -6,7 +6,7 @@ import { ApiError, api } from '../../services/api';
 import type { Doc } from '../../services/types';
 import { errMsg, useToast } from '../../hooks/core';
 import { useRunJob } from '../../hooks/jobs';
-import { Button, Dialog, EmptyState, Field, Input, Markdown, Progress, Select, Skeleton, Textarea } from '../../components/ui';
+import { Button, Dialog, EmptyState, Field, Input, JobProgress, Markdown, Select, Skeleton, Textarea } from '../../components/ui';
 import { DocEditor } from './DocEditor';
 
 const KIND_LABEL: Record<string, string> = {
@@ -87,7 +87,7 @@ export function DocumentTab({ recordingId, type, ready }: { recordingId: string;
       <div className="max-w-2xl space-y-5">
         <p className="text-sm text-muted">{isSummary ? 'Le compte rendu est généré uniquement à partir de la transcription ; rien n’est inventé.' : 'La fiche est structurée selon le sujet détecté dans la transcription.'} Le texte est envoyé à l’IA.</p>
         {options}
-        {job.running && <Progress value={job.progress || 15} label="Génération" />}
+        <JobProgress job={job} label="Génération" />
         <Button variant="primary" onClick={() => void generate()} loading={job.running}><Sparkles className="size-4" />{isSummary ? 'Générer le compte rendu' : 'Générer la fiche'}</Button>
       </div>
     );
@@ -121,7 +121,7 @@ export function DocumentTab({ recordingId, type, ready }: { recordingId: string;
         </details>
       </div>
 
-      {job.running && <div className="mb-4"><Progress value={job.progress || 30} label="Génération" /></div>}
+      <div className="mb-4 empty:hidden"><JobProgress job={job} label="Génération" /></div>
       {editing ? <DocEditor value={draft} onChange={setDraft} /> : <Markdown>{doc.contentMd}</Markdown>}
 
       <Dialog open={confirm} onClose={() => setConfirm(false)} title="Écraser vos modifications ?">

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useToast } from '../../hooks/core';
 import { CredentialsCard, generatePassword } from './credentials';
+import { QuotaPanel } from '../dashboard/QuotaPanel';
 import { Badge, Button, Dialog, Field, Input, PageHeader, Select, Skeleton } from '../../components/ui';
 
 interface AdminUser {
@@ -63,6 +64,7 @@ export default function AdminPage() {
           </table>
         </div>
       )}
+      <section className="mt-10"><h2 className="mb-3 text-sm font-semibold">Quotas du service d’IA</h2><QuotaPanel /></section>
       {stats.data && stats.data.usage30d.length > 0 && (
         <section className="mt-10"><h2 className="mb-3 text-sm font-semibold">Consommation API (30 jours)</h2>
           <div className="overflow-x-auto rounded-lg border border-line bg-surface"><table className="w-full min-w-[36rem] text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Utilisateur</th><th className="px-2 font-medium">Type</th><th className="px-2 font-medium">Modèle</th><th className="px-2 font-medium">Requêtes</th><th className="px-2 font-medium">Audio</th><th className="px-4 font-medium">Jetons (in/out)</th></tr></thead>

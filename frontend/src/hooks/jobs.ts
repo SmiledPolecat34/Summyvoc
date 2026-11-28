@@ -27,5 +27,6 @@ export function useRunJob(onSuccess?: (job: Job) => void) {
     }
   }, [toast]);
 
-  return { start, running: starting || Boolean(jobId), progress: job?.progress ?? 0 };
+  const paused = job?.status === 'WAITING_QUOTA';
+  return { start, running: starting || Boolean(jobId), progress: job?.progress ?? 0, paused, resumeAt: paused ? job?.runAfter : undefined };
 }

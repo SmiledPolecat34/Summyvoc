@@ -6,7 +6,7 @@ import { QUESTION_TYPES, type QuestionType } from '@summyvoc/shared';
 import { api } from '../../services/api';
 import { fmtDate } from '../../hooks/core';
 import { useRunJob } from '../../hooks/jobs';
-import { Button, EmptyState, Field, Input, Progress, Select } from '../../components/ui';
+import { Button, EmptyState, Field, Input, JobProgress, Select } from '../../components/ui';
 
 export interface QuizListItem { id: string; title: string; recordingIds: string[]; createdAt: string; questionCount: number; attempts: { score: number; total: number }[] }
 export const TYPE_LABEL: Record<QuestionType, string> = { mcq_single: 'QCM (une réponse)', mcq_multi: 'QCM (plusieurs réponses)', true_false: 'Vrai / faux', open: 'Question ouverte', cloze: 'Texte à trous' };
@@ -31,7 +31,7 @@ export function QuizGenerator({ recordingIds, onDone }: { recordingIds: string[]
       <fieldset><legend className="mb-1.5 text-[13px] font-medium">Types de questions</legend>
         <div className="flex flex-wrap gap-2">{QUESTION_TYPES.map((t) => <label key={t} className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-sm ${types.includes(t) ? 'border-accent bg-accent-soft' : 'border-line'}`}><input type="checkbox" className="sr-only" checked={types.includes(t)} onChange={() => toggle(t)} />{TYPE_LABEL[t]}</label>)}</div>
       </fieldset>
-      {job.running && <Progress value={job.progress || 20} label="Génération du quiz" />}
+      <JobProgress job={job} label="Génération du quiz" />
       <Button variant="primary" loading={job.running} disabled={types.length === 0} onClick={() => void job.start(() => api('/quizzes/generate', { body: { recordingIds, count, difficulty, types, topic: topic || undefined, language } }))}><Sparkles className="size-4" />Générer un quiz</Button>
     </div>
   );

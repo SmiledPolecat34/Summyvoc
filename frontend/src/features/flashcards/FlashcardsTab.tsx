@@ -5,7 +5,7 @@ import { api } from '../../services/api';
 import type { Flashcard } from '../../services/types';
 import { errMsg, useToast } from '../../hooks/core';
 import { useRunJob } from '../../hooks/jobs';
-import { Button, EmptyState, Progress, Skeleton } from '../../components/ui';
+import { Button, EmptyState, JobProgress, Progress, Skeleton } from '../../components/ui';
 
 export function FlashcardDeck({ recordingId, dueOnly }: { recordingId?: string; dueOnly?: boolean }) {
   const qc = useQueryClient();
@@ -56,7 +56,7 @@ export function FlashcardsTab({ recordingId, ready }: { recordingId: string; rea
   if (!ready) return <EmptyState icon={<Layers />} title="Disponible après la transcription" />;
   return (
     <div className="space-y-6">
-      {job.running && <Progress value={job.progress || 20} label="Génération" />}
+      <JobProgress job={job} label="Génération des flashcards" />
       <Button variant={q.data?.cards.length ? 'secondary' : 'primary'} loading={job.running} onClick={() => void job.start(() => api(`/recordings/${recordingId}/flashcards/generate`, { body: {} }))}><Sparkles className="size-4" />{q.data?.cards.length ? 'Ajouter des cartes' : 'Générer des flashcards'}</Button>
       <FlashcardDeck recordingId={recordingId} />
     </div>

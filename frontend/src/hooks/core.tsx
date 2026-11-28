@@ -124,4 +124,15 @@ export const fmtClock = (s: number) => {
   const m = Math.floor((t % 3600) / 60);
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`;
 };
+/** "dans 4 min", "dans 1 h 05", "imminent" */
+export const fmtIn = (iso: string | null | undefined) => {
+  if (!iso) return 'durée indéterminée';
+  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  if (s < 20) return 'imminente';
+  const m = Math.round(s / 60);
+  if (m < 1) return `dans ${Math.round(s)} s`;
+  if (m < 60) return `dans ${m} min`;
+  return `dans ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+};
+export const fmtHour = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 export const fmtDate = (d: string) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });

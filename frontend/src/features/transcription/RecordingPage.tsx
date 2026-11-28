@@ -4,8 +4,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BookOpen, Download, FileText, GraduationCap, History, LayoutList, MessageSquare, Star, Trash2, ListChecks, Layers, ExternalLink, AlertTriangle } from 'lucide-react';
 import { api } from '../../services/api';
 import type { DocSummary, ExternalExport, Folder, Job, Recording } from '../../services/types';
-import { errMsg, fmtDate, fmtDuration, useToast } from '../../hooks/core';
-import { Badge, Input, Progress, Select, Skeleton, StatusBadge, Tabs } from '../../components/ui';
+import { errMsg, fmtDate, fmtDuration, fmtHour, fmtIn, useToast } from '../../hooks/core';
+import { Badge, Button, Input, Progress, Select, Skeleton, StatusBadge, Tabs } from '../../components/ui';
 import { TranscriptTab } from './TranscriptTab';
 import { DocumentTab } from '../documents/DocumentTab';
 import { VersionsTab } from '../documents/VersionsTab';
@@ -32,7 +32,7 @@ export default function RecordingPage() {
   const q = useQuery({
     queryKey: ['recording', id],
     queryFn: () => api<Detail>(`/recordings/${id}`),
-    refetchInterval: (s) => (['PROCESSING', 'UPLOADED'].includes(s.state.data?.recording.status ?? '') ? 2000 : false),
+    refetchInterval: (s) => (['PROCESSING', 'UPLOADED', 'QUOTA_WAIT'].includes(s.state.data?.recording.status ?? '') ? 2500 : false),
   });
   const folders = useQuery({ queryKey: ['folders'], queryFn: () => api<{ folders: Folder[] }>('/folders') });
   const update = useMutation({
@@ -92,6 +92,7 @@ export default function RecordingPage() {
           <p className="mt-2 text-xs text-muted">Le texte apparaît par tranches de 10 minutes. Vous pouvez quitter cette page.</p>
         </div>
       )}
+      {r.status === 'QUOTA_WAIT' && <QuotaBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
       {r.status === 'FAILED' && <FailedBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
@@ -128,9 +129,33 @@ export default function RecordingPage() {
   );
 }
 
+function QuotaBanner({ r, onDone }: { r: Recording; onDone: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const resume = async () => {
+    setBusy(true);
+    try { await api(`/recordings/${r.id}/retry`, { method: 'POST' }); onDone(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
+  const at = r.metadata.resumeAt;
+  return (
+    <div role="status" className="mb-5 rounded-lg border border-warn/40 bg-warn/5 p-4 text-sm">
+      <p className="font-medium text-warn">Quota du service d’IA atteint : transcription en pause</p>
+      <p className="mt-1 text-muted">
+        Reprise automatique {at ? `${fmtIn(at)} (vers ${fmtHour(at)})` : 'dès que le quota se libère'}{r.metadata.quotaReason ? ` — limite : ${r.metadata.quotaReason}` : ''}.
+        Les morceaux déjà transcrits sont conservés ; seul le reste sera traité. Vous pouvez fermer cette page, mais laissez l’application ouverte dans un onglet.
+      </p>
+      <Button size="sm" className="mt-3" loading={busy} onClick={() => void resume()}>Reprendre maintenant</Button>
+    </div>
+  );
+}
+
 function FailedBanner({ r, onDone }: { r: Recording; onDone: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    try { await api(`/recordings/${r.id}/retry`, { method: 'POST' }); onDone(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
   const reimport = async (file: File) => {
     setBusy(true);
     try {
@@ -144,8 +169,9 @@ function FailedBanner({ r, onDone }: { r: Recording; onDone: () => void }) {
     <div role="alert" className="mb-5 flex gap-3 rounded-lg border border-danger/40 bg-danger/5 p-4 text-sm">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" />
       <div className="flex-1">
-        <p className="font-medium text-danger">La transcription a échoué</p>
+        <p className="font-medium text-danger">La transcription a échoué (échec définitif)</p>
         <p className="mt-1 text-muted">{r.metadata.error ?? 'Erreur inconnue.'}</p>
+        {!r.metadata.needsReimport && <Button size="sm" className="mt-3" loading={busy} onClick={() => void retry()}>Relancer la transcription</Button>}
         {r.metadata.needsReimport && (
           <label className="mt-3 inline-block">
             <input type="file" hidden onChange={(e) => e.target.files?.[0] && void reimport(e.target.files[0])} />

@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { BookOpen, FileText, GraduationCap, Mic, Star } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Folder, Recording } from '../../services/types';
-import { fmtDate, fmtDuration } from '../../hooks/core';
+import { fmtDate, fmtDuration, fmtIn } from '../../hooks/core';
 import { Button, EmptyState, Input, PageHeader, Progress, Skeleton, StatusBadge } from '../../components/ui';
 
 type Mode = 'all' | 'favorites' | 'SUMMARY' | 'STUDY_SHEET';
@@ -26,7 +26,7 @@ export default function RecordingsList({ mode }: { mode: Mode }) {
     queryKey: ['recordings', params.toString()],
     queryFn: () => api<{ items: Recording[]; total: number }>(`/recordings?${params}`),
     placeholderData: keepPreviousData,
-    refetchInterval: (s) => (s.state.data?.items.some((r) => r.status === 'PROCESSING' || r.status === 'UPLOADED') ? 3000 : false),
+    refetchInterval: (s) => (s.state.data?.items.some((r) => ['PROCESSING', 'UPLOADED', 'QUOTA_WAIT'].includes(r.status)) ? 3000 : false),
   });
   const folders = useQuery({ queryKey: ['folders'], queryFn: () => api<{ folders: Folder[] }>('/folders') });
   const fav = useMutation({
@@ -52,6 +52,7 @@ export default function RecordingsList({ mode }: { mode: Mode }) {
                 <span className="block truncate text-sm font-medium">{r.title}</span>
                 <span className="block truncate text-xs text-muted">{fmtDate(r.createdAt)} · {fmtDuration(r.durationSec)}{r.language ? ` · ${r.language}` : ''}{r.tags.length ? ` · ${r.tags.map((t) => `#${t}`).join(' ')}` : ''}</span>
                 {(r.status === 'PROCESSING' || r.status === 'UPLOADED') && <div className="mt-1.5 max-w-48"><Progress value={r.jobs?.[0]?.progress ?? 5} label="Transcription" /></div>}
+                {r.status === 'QUOTA_WAIT' && <span className="mt-1 block text-xs text-warn">Quota atteint{r.metadata.resumeAt ? ` · reprise ${fmtIn(r.metadata.resumeAt)}` : ''}</span>}
               </Link>
               <div className="hidden gap-1 sm:flex">
                 {r.documents?.some((d) => d.type === 'SUMMARY') && <span title="Compte rendu"><BookOpen className="size-3.5 text-muted" aria-label="Compte rendu" /></span>}
