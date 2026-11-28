@@ -125,6 +125,12 @@ test('5. administration : création d’un compte, changement de mot de passe fo
   await dialog.getByLabel('E-mail').fill(BOB.email);
   await dialog.getByLabel('Mot de passe temporaire').fill(BOB.temp);
   await dialog.getByRole('button', { name: 'Créer', exact: true }).click();
+  const issued = page.getByRole('dialog', { name: 'Identifiants à transmettre' });
+  await expect(issued).toContainText(BOB.temp);
+  await expect(issued).toContainText('choisir ton propre mot de passe');
+  await issued.getByRole('button', { name: 'Copier le message complet' }).click();
+  await expect(issued.getByText('Message copié')).toBeVisible();
+  await issued.getByRole('button', { name: 'Fermer' }).click();
   await expect(page.getByText(BOB.email)).toBeVisible();
 
   const ctx = await browser.newContext();

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useToast } from '../../hooks/core';
+import { CredentialsCard, generatePassword } from './credentials';
 import { Badge, Button, Dialog, Field, Input, PageHeader, Select, Skeleton } from '../../components/ui';
 
 interface AdminUser {
@@ -17,17 +18,18 @@ export default function AdminPage() {
   const users = useQuery({ queryKey: ['admin-users'], queryFn: () => api<{ users: AdminUser[] }>('/admin/users') });
   const stats = useQuery({ queryKey: ['admin-stats'], queryFn: () => api<Stats>('/admin/stats') });
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'USER' });
+  const [issued, setIssued] = useState<{ name: string; email: string; password: string } | null>(null);
+  const [form, setForm] = useState({ name: '', email: '', password: generatePassword(), role: 'USER' });
   const [limits, setLimits] = useState<AdminUser | null>(null);
   const [lim, setLim] = useState({ audio: 120, llm: 200 });
   const [reset, setReset] = useState<AdminUser | null>(null);
   const [newPw, setNewPw] = useState('');
 
   const done = (msg: string) => { toast(msg, 'ok'); void qc.invalidateQueries({ queryKey: ['admin-users'] }); void qc.invalidateQueries({ queryKey: ['admin-stats'] }); };
-  const create = useMutation({ mutationFn: () => api('/admin/users', { body: form }), onSuccess: () => { done('Compte créé : l’utilisateur devra changer son mot de passe'); setCreating(false); setForm({ name: '', email: '', password: '', role: 'USER' }); }, onError: (e) => toast(errMsg(e), 'error') });
+  const create = useMutation({ mutationFn: () => api('/admin/users', { body: form }), onSuccess: () => { done('Compte créé'); setIssued({ name: form.name, email: form.email, password: form.password }); setCreating(false); setForm({ name: '', email: '', password: generatePassword(), role: 'USER' }); }, onError: (e) => toast(errMsg(e), 'error') });
   const patch = useMutation({ mutationFn: ({ id, body }: { id: string; body: object }) => api(`/admin/users/${id}`, { method: 'PATCH', body }), onSuccess: () => { done('Compte mis à jour'); setLimits(null); }, onError: (e) => toast(errMsg(e), 'error') });
   const remove = useMutation({ mutationFn: (id: string) => api(`/admin/users/${id}`, { method: 'DELETE' }), onSuccess: () => done('Compte supprimé'), onError: (e) => toast(errMsg(e), 'error') });
-  const doReset = useMutation({ mutationFn: () => api(`/admin/users/${reset!.id}/reset-password`, { body: { password: newPw } }), onSuccess: () => { done('Mot de passe réinitialisé'); setReset(null); setNewPw(''); }, onError: (e) => toast(errMsg(e), 'error') });
+  const doReset = useMutation({ mutationFn: () => api(`/admin/users/${reset!.id}/reset-password`, { body: { password: newPw } }), onSuccess: () => { done('Mot de passe réinitialisé'); setIssued({ name: reset!.name, email: reset!.email, password: newPw }); setReset(null); setNewPw(''); }, onError: (e) => toast(errMsg(e), 'error') });
   const submit = (e: FormEvent) => { e.preventDefault(); create.mutate(); };
 
   return (
@@ -51,7 +53,7 @@ export default function AdminPage() {
                   <td className="px-2 text-xs text-muted">{u.effectiveLimits.dailyAudioMinutes} min · {u.effectiveLimits.dailyLlmRequests} req.</td>
                   <td className="px-4 text-right"><div className="flex justify-end gap-1">
                     <Button size="sm" variant="ghost" onClick={() => { setLimits(u); setLim({ audio: u.effectiveLimits.dailyAudioMinutes, llm: u.effectiveLimits.dailyLlmRequests }); }}>Limites</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setReset(u)}>Mot de passe</Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setReset(u); setNewPw(generatePassword()); }}>Mot de passe</Button>
                     {u.id !== me?.user.id && <Button size="sm" variant="ghost" onClick={() => patch.mutate({ id: u.id, body: { active: !u.active } })}>{u.active ? 'Désactiver' : 'Réactiver'}</Button>}
                     {u.id !== me?.user.id && <Button size="sm" variant="ghost" className="text-danger" onClick={() => window.confirm(`Supprimer définitivement ${u.email} et toutes ses données ?`) && remove.mutate(u.id)}>Supprimer</Button>}
                   </div></td>
@@ -73,10 +75,13 @@ export default function AdminPage() {
         <form onSubmit={submit} className="space-y-3">
           <Field label="Nom"><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
           <Field label="E-mail"><Input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-          <Field label="Mot de passe temporaire" hint="12+ caractères, majuscule, minuscule, chiffre. L’utilisateur devra le changer à la première connexion."><Input type="text" required minLength={12} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="off" /></Field>
+          <Field label="Mot de passe temporaire" hint="Généré aléatoirement. L’utilisateur devra le changer à la première connexion."><div className="flex gap-2"><Input type="text" required minLength={12} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="off" className="font-mono" /><Button type="button" onClick={() => setForm({ ...form, password: generatePassword() })}>Régénérer</Button></div></Field>
           <Field label="Rôle"><Select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}><option value="USER">Utilisateur</option><option value="ADMIN">Administrateur</option></Select></Field>
           <div className="flex justify-end pt-2"><Button type="submit" variant="primary" loading={create.isPending}>Créer</Button></div>
         </form>
+      </Dialog>
+      <Dialog open={issued !== null} onClose={() => setIssued(null)} title="Identifiants à transmettre" wide>
+        {issued && <CredentialsCard {...issued} />}
       </Dialog>
       <Dialog open={limits !== null} onClose={() => setLimits(null)} title={`Limites — ${limits?.name}`}>
         <div className="space-y-3">
@@ -86,7 +91,7 @@ export default function AdminPage() {
         </div>
       </Dialog>
       <Dialog open={reset !== null} onClose={() => setReset(null)} title={`Réinitialiser — ${reset?.name}`}>
-        <Field label="Nouveau mot de passe temporaire" hint="Les sessions de l’utilisateur seront fermées ; il devra le changer."><Input value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="off" /></Field>
+        <Field label="Nouveau mot de passe temporaire" hint="Généré aléatoirement. Les sessions de l’utilisateur seront fermées ; il devra le changer."><div className="flex gap-2"><Input value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="off" className="font-mono" /><Button type="button" onClick={() => setNewPw(generatePassword())}>Régénérer</Button></div></Field>
         <div className="mt-4 flex justify-end"><Button variant="primary" loading={doReset.isPending} disabled={newPw.length < 12} onClick={() => doReset.mutate()}>Réinitialiser</Button></div>
       </Dialog>
     </>

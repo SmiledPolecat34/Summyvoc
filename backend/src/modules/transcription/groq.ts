@@ -128,10 +128,12 @@ export async function transcribeFile(opts: {
 }): Promise<{ segments: WhisperSegment[]; language: string }> {
   const key = requireKey();
   const model = env.GROQ_TRANSCRIPTION_MODEL;
+  // Groq rejects (400) clips that are essentially empty; a trailing sliver of a split file can be that short.
+  if (opts.durationSec < 0.5) return { segments: [], language: opts.language ?? '' };
   const bytes = await readFile(opts.path);
   const res = await fetchWithRetry(() => {
     const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(bytes)]), basename(opts.path));
+    form.append('file', new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' }), basename(opts.path));
     form.append('model', model);
     form.append('response_format', 'verbose_json');
     form.append('timestamp_granularities[]', 'segment');
@@ -139,7 +141,11 @@ export async function transcribeFile(opts: {
     if (opts.language) form.append('language', opts.language);
     return fetch(`${BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
   });
-  if (!res.ok) throw new HttpError(502, `Transcription impossible (${res.status})`, 'AI_ERROR');
+  if (!res.ok) {
+    // Surface Groq's own explanation (it never contains our audio or text).
+    const detail = ((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message;
+    throw new HttpError(res.status === 400 ? 400 : 502, `Transcription impossible (${res.status})${detail ? ` : ${detail.slice(0, 300)}` : ''}`, 'AI_ERROR');
+  }
   const data = (await res.json()) as { language?: string; segments?: WhisperSegment[]; text?: string };
   await logUsage({ userId: opts.userId, kind: 'transcription', model, audioSeconds: opts.durationSec });
   const segments = (data.segments ?? (data.text ? [{ start: 0, end: opts.durationSec, text: data.text }] : []))
