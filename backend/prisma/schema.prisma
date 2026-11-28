@@ -1,0 +1,342 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum RecordingSource {
+  MICROPHONE
+  SYSTEM
+  TAB
+  MIC_SYSTEM
+  IMPORT
+}
+
+enum RecordingStatus {
+  DRAFT
+  RECORDING
+  UPLOADED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum DocumentType {
+  SUMMARY
+  STUDY_SHEET
+}
+
+enum VersionSource {
+  GENERATED
+  MANUAL
+  RESTORED
+  SECTION
+}
+
+enum JobType {
+  TRANSCRIBE
+  GENERATE_DOCUMENT
+  GENERATE_QUIZ
+  GENERATE_FLASHCARDS
+  NOTION_EXPORT
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  name               String
+  email              String    @unique
+  passwordHash       String
+  role               Role      @default(USER)
+  active             Boolean   @default(true)
+  mustChangePassword Boolean   @default(false)
+  failedLogins       Int       @default(0)
+  lockedUntil        DateTime?
+  preferences        Json      @default("{}")
+  limits             Json      @default("{}")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  sessions      Session[]
+  folders       Folder[]
+  recordings    Recording[]
+  documents     Document[]
+  quizzes       Quiz[]
+  attempts      QuizAttempt[]
+  flashcards    Flashcard[]
+  conversations ChatConversation[]
+  integrations  Integration[]
+  exports       ExternalExport[]
+  jobs          ProcessingJob[]
+  usage         UsageLog[]
+}
+
+model Session {
+  id        String   @id
+  userId    String
+  expiresAt DateTime
+  userAgent String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Folder {
+  id         String      @id @default(cuid())
+  userId     String
+  name       String
+  color      String      @default("#64748b")
+  parentId   String?
+  createdAt  DateTime    @default(now())
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent     Folder?     @relation("FolderTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children   Folder[]    @relation("FolderTree")
+  recordings Recording[]
+
+  @@index([userId])
+}
+
+model Recording {
+  id          String          @id @default(cuid())
+  userId      String
+  folderId    String?
+  title       String
+  source      RecordingSource @default(MICROPHONE)
+  language    String?
+  durationSec Float           @default(0)
+  status      RecordingStatus @default(DRAFT)
+  favorite    Boolean         @default(false)
+  tags        String[]        @default([])
+  metadata    Json            @default("{}")
+  searchText  String          @default("")
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder     Folder?             @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  segments   TranscriptSegment[]
+  documents  Document[]
+  flashcards Flashcard[]
+  jobs       ProcessingJob[]
+  exports    ExternalExport[]
+
+  @@index([userId, createdAt])
+  @@index([userId, folderId])
+  @@index([userId, favorite])
+}
+
+model TranscriptSegment {
+  id          String    @id @default(cuid())
+  recordingId String
+  position    Int
+  startSec    Float
+  endSec      Float
+  text        String
+  searchText  String    @default("")
+  speaker     String?
+  recording   Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+
+  @@unique([recordingId, position])
+  @@index([recordingId, startSec])
+}
+
+model Document {
+  id          String       @id @default(cuid())
+  recordingId String
+  userId      String
+  type        DocumentType
+  kind        String       @default("general")
+  title       String
+  contentMd   String       @default("")
+  searchText  String       @default("")
+  params      Json         @default("{}")
+  version     Int          @default(1)
+  userEdited  Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  recording Recording         @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  versions  DocumentVersion[]
+
+  @@unique([recordingId, type])
+  @@index([userId])
+}
+
+model DocumentVersion {
+  id         String        @id @default(cuid())
+  documentId String
+  version    Int
+  contentMd  String
+  source     VersionSource
+  note       String?
+  createdAt  DateTime      @default(now())
+  document   Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+}
+
+model Quiz {
+  id           String        @id @default(cuid())
+  userId       String
+  title        String
+  recordingIds String[]
+  params       Json          @default("{}")
+  questions    Json
+  createdAt    DateTime      @default(now())
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attempts     QuizAttempt[]
+
+  @@index([userId, createdAt])
+}
+
+model QuizAttempt {
+  id        String   @id @default(cuid())
+  quizId    String
+  userId    String
+  answers   Json
+  results   Json
+  score     Int
+  total     Int
+  createdAt DateTime @default(now())
+  quiz      Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([quizId])
+}
+
+model Flashcard {
+  id           String    @id @default(cuid())
+  userId       String
+  recordingId  String
+  front        String
+  back         String
+  sourceRef    Float?
+  box          Int       @default(0)
+  reviews      Int       @default(0)
+  nextReviewAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recording    Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+
+  @@index([userId, nextReviewAt])
+  @@index([recordingId])
+}
+
+model ChatConversation {
+  id           String        @id @default(cuid())
+  userId       String
+  title        String
+  recordingIds String[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages     ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  role           String
+  content        String
+  sources        Json             @default("[]")
+  createdAt      DateTime         @default(now())
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Integration {
+  id             String   @id @default(cuid())
+  userId         String
+  provider       String
+  accessTokenEnc String
+  workspaceId    String?
+  workspaceName  String?
+  config         Json     @default("{}")
+  status         String   @default("CONNECTED")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+}
+
+model ExternalExport {
+  id          String    @id @default(cuid())
+  userId      String
+  recordingId String
+  provider    String
+  contentKind String
+  externalId  String
+  url         String
+  contentHash String
+  status      String    @default("SYNCED")
+  lastError   String?
+  syncedAt    DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recording   Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+
+  @@unique([recordingId, provider, contentKind])
+  @@index([userId])
+}
+
+model ProcessingJob {
+  id          String     @id @default(cuid())
+  userId      String
+  recordingId String?
+  type        JobType
+  status      JobStatus  @default(QUEUED)
+  progress    Int        @default(0)
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(3)
+  payload     Json       @default("{}")
+  result      Json?
+  error       String?
+  runAfter    DateTime   @default(now())
+  lockedAt    DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recording   Recording? @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAfter])
+  @@index([userId, createdAt])
+  @@index([recordingId])
+}
+
+model UsageLog {
+  id           String   @id @default(cuid())
+  userId       String
+  kind         String
+  model        String
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  audioSeconds Float    @default(0)
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
