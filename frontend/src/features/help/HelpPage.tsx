@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, FileText, PlayCircle, Search } from 'lucide-react';
 import { LEGAL, FAQ } from '../legal/content';
 import { Button, Input, PageHeader } from '../../components/ui';
-import { TUTORIAL_EVENT } from './Tutorial';
+import { TUTORIAL_EVENT } from './Tour';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 

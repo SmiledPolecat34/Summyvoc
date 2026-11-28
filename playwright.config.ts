@@ -31,6 +31,7 @@ export default defineConfig({
       url: `http://localhost:${E2E.port}/health`,
       timeout: 120_000,
       reuseExistingServer: false,
+      stdout: 'pipe',
       env: {
         NODE_ENV: 'production', PORT: String(E2E.port), APP_URL: `http://localhost:${E2E.port}`,
         DATABASE_URL: db, DIRECT_URL: db,

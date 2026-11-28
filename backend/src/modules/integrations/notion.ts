@@ -82,6 +82,36 @@ export function markdownToNotionBlocks(md: string): Record<string, unknown>[] {
   return blocks;
 }
 
+/* ------------------------------ zero-config destination ------------------------------ */
+interface SearchResult { id: string; object: string; url?: string; title?: { plain_text: string }[]; properties?: Record<string, { type: string; title?: { plain_text: string }[] }> }
+const pageTitle = (r: SearchResult) => r.title?.map((t) => t.plain_text).join('') || Object.values(r.properties ?? {}).find((p) => p.type === 'title')?.title?.map((t) => t.plain_text).join('') || 'Sans titre';
+const APP_PAGE = 'Summyvoc';
+
+/**
+ * Right after the OAuth consent the user has already shared at least one page with the integration. We use it to set
+ * everything up without any manual step: reuse (or create) a "Summyvoc" page under a shared page, make it the export
+ * destination and turn on automatic export. Failures are non-fatal: the user can still choose a destination by hand.
+ */
+export async function autoConfigureDestination(userId: string, token: string): Promise<{ destinationTitle: string } | null> {
+  const search = async (query: string) => ((await notion(token, 'POST', '/search', { query, filter: { property: 'object', value: 'page' }, page_size: 20 })) as { results: SearchResult[] }).results;
+  const existing = (await search(APP_PAGE)).find((r) => pageTitle(r) === APP_PAGE);
+  let destinationId = existing?.id;
+  if (!destinationId) {
+    const parent = (await search('')).find((r) => r.object === 'page');
+    if (!parent) return null; // nothing shared yet: the UI explains how to share a page
+    const page = (await notion(token, 'POST', '/pages', {
+      parent: { page_id: parent.id },
+      properties: { title: { title: [{ type: 'text', text: { content: APP_PAGE } }] } },
+      children: [{ object: 'block', type: 'paragraph', paragraph: { rich_text: [{ type: 'text', text: { content: 'Comptes rendus, fiches et transcriptions exportés automatiquement depuis Summyvoc.' } }] } }],
+    })) as { id: string };
+    destinationId = page.id;
+  }
+  const integ = await prisma.integration.findUniqueOrThrow({ where: { userId_provider: { userId, provider: 'notion' } } });
+  const config = { ...(integ.config as object), destinationId, destinationType: 'page', destinationTitle: APP_PAGE, autoExport: true };
+  await prisma.integration.update({ where: { id: integ.id }, data: { config } });
+  return { destinationTitle: APP_PAGE };
+}
+
 /* ------------------------------ export logic ------------------------------ */
 async function getToken(userId: string) {
   const integ = await prisma.integration.findUnique({ where: { userId_provider: { userId, provider: 'notion' } } });
@@ -175,7 +205,7 @@ integrationsRouter.get('/integrations', h(async (req, res) => {
   res.json({
     integrations: list,
     available: {
-      notion: { configured: notionConfigured() },
+      notion: { configured: notionConfigured(), redirectUri: notionConfigured() ? env.NOTION_REDIRECT_URI : `${env.APP_URL}/api/integrations/notion/callback` },
       // Honest status: there is no public API for personal NotebookLM accounts (see docs/notebooklm.md).
       notebooklm: { configured: false, mode: 'manual-export' },
     },
@@ -214,7 +244,20 @@ integrationsRouter.get('/integrations/notion/callback', h(async (req, res) => {
     create: { userId: req.user!.id, provider: 'notion', accessTokenEnc: encrypt(t.access_token), workspaceId: t.workspace_id, workspaceName: t.workspace_name },
     update: { accessTokenEnc: encrypt(t.access_token), workspaceId: t.workspace_id, workspaceName: t.workspace_name, status: 'CONNECTED' },
   });
-  back('notion=connected');
+  try {
+    await autoConfigureDestination(req.user!.id, t.access_token);
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'notion auto-configuration skipped');
+  }
+  const configured = ((await prisma.integration.findUnique({ where: { userId_provider: { userId: req.user!.id, provider: 'notion' } } }))?.config as { destinationId?: string } | undefined)?.destinationId;
+  back(configured ? 'notion=ready' : 'notion=connected');
+}));
+
+integrationsRouter.post('/integrations/notion/auto-setup', h(async (req, res) => {
+  const { token } = await getToken(req.user!.id).catch(() => { throw conflict('Notion non connecté', 'NOTION_NOT_CONNECTED'); });
+  const done = await autoConfigureDestination(req.user!.id, token);
+  if (!done) throw conflict('Aucune page Notion partagée avec Summyvoc : partagez-en une (••• → Connexions → Summyvoc), puis réessayez.', 'NOTION_NO_SHARED_PAGE');
+  res.json(done);
 }));
 
 integrationsRouter.delete('/integrations/notion', h(async (req, res) => {
@@ -229,8 +272,7 @@ integrationsRouter.get('/integrations/notion/destinations', h(async (req, res) =
   const data = (await notion(token, 'POST', '/search', { query: q, page_size: 25 })) as { results: { id: string; object: string; url: string; title?: { plain_text: string }[]; properties?: Record<string, { type: string; title?: { plain_text: string }[] }> }[] };
   res.json({
     destinations: data.results.filter((r) => r.object === 'page' || r.object === 'database').map((r) => ({
-      id: r.id, type: r.object === 'database' ? 'database' : 'page', url: r.url,
-      title: r.title?.map((t) => t.plain_text).join('') || Object.values(r.properties ?? {}).find((p) => p.type === 'title')?.title?.map((t) => t.plain_text).join('') || 'Sans titre',
+      id: r.id, type: r.object === 'database' ? 'database' : 'page', url: r.url, title: pageTitle(r as SearchResult),
     })),
   });
 }));

@@ -196,3 +196,49 @@ test('6. aide : tutoriel au premier lancement puis relançable, FAQ, pages léga
   await anon.close();
   await page.close();
 });
+
+test('7. tutoriel interactif : surbrillance des vrais éléments, avance quand on clique, mémorisé à la fin', async ({ browser }) => {
+  const ctx = await browser.newContext();
+  const p = await ctx.newPage();
+  await submitLogin(p, E2E.adminEmail, E2E.adminPassword);
+  await p.waitForURL((u) => !u.pathname.startsWith('/login'));
+  await p.getByRole('heading', { name: /Bonjour/ }).or(p.getByRole('heading', { name: 'Avant de commencer' })).first().waitFor();
+  await passGates(p).catch(() => undefined);
+  await p.goto('/help');
+  await p.getByRole('button', { name: 'Relancer le tutoriel' }).click();
+  const tour = p.getByRole('dialog', { name: 'Tutoriel' });
+  await expect(tour).toContainText('Bienvenue sur Summyvoc');
+  await tour.getByRole('button', { name: 'Suivant' }).click();
+
+  // step "record": the real sidebar link is highlighted; clicking it moves the tour on by itself
+  await expect(tour).toContainText('Enregistrer une conversation');
+  await expect(p.locator('[data-tour="nav-record"]')).toBeVisible();
+  await p.locator('[data-tour="nav-record"]').click();
+  await expect(p).toHaveURL(/\/record$/);
+  await expect(tour).toContainText('Choisir la source audio');
+  await tour.getByRole('button', { name: 'Suivant' }).click();
+  await expect(tour).toContainText('Prévenir, tester, démarrer');
+  await tour.getByRole('button', { name: 'Suivant' }).click();
+
+  // step "import": "Suivant" takes the user there
+  await expect(tour).toContainText('Ou importer un fichier');
+  await tour.getByRole('button', { name: 'Suivant' }).click();
+  await expect(p).toHaveURL(/\/import$/);
+  await expect(tour).toContainText('Glisser-déposer');
+  await tour.getByRole('button', { name: 'Suivant' }).click();
+
+  await expect(tour).toContainText('Suivre vos transcriptions');
+  await p.locator('[data-tour="nav-recordings"]').click();
+  await expect(p).toHaveURL(/\/recordings$/);
+  await expect(tour).toContainText('Ouvrir un enregistrement');
+  await p.locator('[data-tour="rec-first"] a').first().click();
+  await expect(tour).toContainText('Les onglets d’un enregistrement');
+  await expect(p.locator('[data-tour="rec-tabs"]')).toBeVisible();
+  for (const t of ['Tout retrouver en un geste', 'Vos limites du jour', 'Besoin d’aide ?']) {
+    await tour.getByRole('button', { name: 'Suivant' }).click();
+    await expect(tour).toContainText(t);
+  }
+  await tour.getByRole('button', { name: 'Terminer' }).click();
+  await expect(tour).toBeHidden();
+  await ctx.close();
+});

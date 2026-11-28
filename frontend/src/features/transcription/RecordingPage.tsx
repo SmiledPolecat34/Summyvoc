@@ -95,7 +95,7 @@ export default function RecordingPage() {
       {r.status === 'QUOTA_WAIT' && <QuotaBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
       {r.status === 'FAILED' && <FailedBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
 
-      <Tabs tabs={tabs} value={tab} onChange={setTab} />
+      <div data-tour="rec-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
       <div className="pt-6">
         {tab === 'overview' && (
           <div className="grid gap-8 md:grid-cols-[1fr_16rem]">

@@ -205,7 +205,7 @@ export default function RecordPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title="Nouvel enregistrement" sub="Choisissez la source audio, testez, puis démarrez." />
-      <fieldset className="mb-6">
+      <fieldset data-tour="record-sources" className="mb-6">
         <legend className="mb-2 text-sm font-medium">Source audio</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {MODES.map((m) => {
@@ -259,7 +259,7 @@ export default function RecordPage() {
       )}
       {unsupported && <p className="mt-6 text-sm text-danger">Cette source n’est pas disponible dans ce navigateur. Utilisez Chrome ou Edge (HTTPS requis).</p>}
 
-      <label className="mt-6 flex cursor-pointer items-start gap-2.5 text-sm">
+      <label data-tour="record-consent" className="mt-6 flex cursor-pointer items-start gap-2.5 text-sm">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 size-4 accent-[var(--accent)]" />
         <span>J’ai informé les participants que la conversation est enregistrée et transcrite, et j’ai leur accord lorsque la loi l’exige. <span className="text-muted">L’audio est envoyé temporairement à l’IA pour la transcription, puis supprimé du serveur Summyvoc.</span></span>
       </label>

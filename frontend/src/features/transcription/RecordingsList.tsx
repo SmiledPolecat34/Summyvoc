@@ -45,8 +45,8 @@ export default function RecordingsList({ mode }: { mode: Mode }) {
         <EmptyState icon={mode === 'STUDY_SHEET' ? <GraduationCap /> : mode === 'SUMMARY' ? <BookOpen /> : <FileText />} title="Rien à afficher">{mode === 'all' ? 'Enregistrez ou importez un fichier pour commencer.' : 'Aucun enregistrement ne correspond à ce filtre.'}</EmptyState>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-          {q.data?.items.map((r) => (
-            <li key={r.id} className="flex items-center gap-3 px-3 py-2.5">
+          {q.data?.items.map((r, idx) => (
+            <li key={r.id} data-tour={idx === 0 ? 'rec-first' : undefined} className="flex items-center gap-3 px-3 py-2.5">
               <button onClick={() => fav.mutate(r)} aria-label={r.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-pressed={r.favorite} className="rounded-md p-1.5 text-muted hover:bg-sunken"><Star className={`size-4 ${r.favorite ? 'fill-current text-warn' : ''}`} /></button>
               <Link to={`/recordings/${r.id}`} className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{r.title}</span>

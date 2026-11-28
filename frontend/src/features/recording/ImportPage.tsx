@@ -57,6 +57,7 @@ export default function ImportPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader title="Importer un fichier" sub="L’audio est extrait (la vidéo est ignorée), compressé et transcrit par segments." />
       <div
+        data-tour="import-drop"
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop}
         className={`flex flex-col items-center rounded-xl border-2 border-dashed px-6 py-14 text-center transition-colors ${drag ? 'border-accent bg-accent-soft' : 'border-line'}`}
       >

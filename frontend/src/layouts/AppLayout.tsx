@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, CircleHelp, FileText, FolderClosed, GraduationCap, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
 import { useAuth, useHotkey, useTheme } from '../hooks/core';
 import { CommandPalette } from '../features/search/CommandPalette';
-import { Tutorial, TUTORIAL_EVENT } from '../features/help/Tutorial';
+import { Tour, TUTORIAL_EVENT } from '../features/help/Tour';
 import { hasConsented } from '../features/legal/consent';
 import { api } from '../services/api';
 
@@ -51,7 +51,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const link = (to: string, label: string, Icon: typeof Home, end?: boolean) => (
     <NavLink
-      key={to} to={to} end={end} onClick={() => setOpen(false)}
+      key={to} to={to} end={end} onClick={() => setOpen(false)} data-tour={`nav-${to.replace('/', '') || 'home'}`}
       className={({ isActive }) => cx('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors', isActive ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-sunken hover:text-ink')}
     >
       <Icon className="size-4 shrink-0" aria-hidden />
@@ -71,7 +71,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </button>
           <button className="rounded-md p-1 text-muted lg:hidden" onClick={() => setOpen(false)} aria-label="Fermer le menu"><X className="size-5" /></button>
         </div>
-        <button onClick={() => setPalette(true)} className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-lg border border-line px-2.5 text-sm text-muted hover:bg-sunken">
+        <button data-tour="nav-search" onClick={() => setPalette(true)} className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-lg border border-line px-2.5 text-sm text-muted hover:bg-sunken">
           <Search className="size-4" aria-hidden /> Rechercher
           <kbd className="ml-auto rounded border border-line px-1.5 text-[11px]">Ctrl K</kbd>
         </button>
@@ -82,7 +82,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           {me?.user.role === 'ADMIN' && (<><p className="px-2.5 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted/80">Admin</p>{link('/admin', 'Administration', ShieldCheck)}</>)}
         </nav>
         {quota && (
-          <div className="border-t border-line px-4 py-3 text-xs text-muted">
+          <div data-tour="quota" className="border-t border-line px-4 py-3 text-xs text-muted">
             <div className="mb-1 flex justify-between"><span>Transcription du jour</span><span>{Math.round(quota.used.audioMinutes)} / {quota.limits.dailyAudioMinutes} min</span></div>
             <div className="h-1 rounded-full bg-sunken"><div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (quota.used.audioMinutes / Math.max(1, quota.limits.dailyAudioMinutes)) * 100)}%` }} /></div>
             <div className="mb-1 mt-2 flex justify-between"><span>Requêtes IA</span><span>{quota.used.llmRequests} / {quota.limits.dailyLlmRequests}</span></div>
@@ -109,7 +109,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </main>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
-      <Tutorial open={tutorial} onClose={closeTutorial} />
+      <Tour open={tutorial} onClose={closeTutorial} setNavOpen={setOpen} />
     </div>
   );
 }

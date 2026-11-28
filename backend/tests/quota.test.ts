@@ -71,11 +71,10 @@ describe('analyse des réponses du fournisseur', () => {
 describe('transcription et quotas', () => {
   it('429 avec Retry-After long : pause (quota atteint), jamais un échec définitif ; reprise sans refaire les segments déjà traités', async () => {
     let call = 0;
-    let blockAll = false;
     addResponder((url) => {
       if (!url.includes('audio/transcriptions')) return undefined;
       call++;
-      if (blockAll || call >= 2) return rate429(3600, 'Rate limit reached for model `whisper` on seconds of audio per hour (ASPH): Limit 7200, Used 7100. Please try again in 58m0s.');
+      if (call >= 2) return rate429(3600, 'Rate limit reached for model `whisper` on seconds of audio per hour (ASPH): Limit 7200, Used 7100. Please try again in 58m0s.');
       return undefined; // 1st piece succeeds on the real stub
     });
     // 6 minutes => 2 pieces (240 s + 120 s)

@@ -54,6 +54,7 @@ describe('import → transcription', () => {
     await drainQueue();
     const id = res.body.recording.id as string;
     expect((await alice.get(`/api/recordings/${id}`)).body.recording.status).toBe('COMPLETED');
+    expect((await alice.get(`/api/recordings/${id}/transcript`)).body.segments).toHaveLength(2); // the audio track really was transcribed
     const last = fetchLog.filter((f) => f.url.includes('audio/transcriptions')).pop();
     expect(last).toBeTruthy();
   });
@@ -325,27 +326,25 @@ describe('intégration Notion (API simulée)', () => {
 
     const cb = await alice.get(`/api/integrations/notion/callback?code=abc&state=${state}`).redirects(0);
     expect(cb.status).toBe(302);
-    expect(cb.headers.location).toContain('notion=connected');
+    expect(cb.headers.location).toContain('notion=ready'); // connected AND fully configured, no manual step
     expect((await alice.get('/api/integrations/notion/callback?code=abc&state=forged').redirects(0)).status).toBe(403);
 
     const stored = await prisma.integration.findFirstOrThrow({ where: { provider: 'notion' } });
     expect(stored.accessTokenEnc).not.toContain('secret_notion_token');
     expect(JSON.stringify((await alice.get('/api/integrations')).body)).not.toContain('secret_notion_token');
 
+    // zero-config: a "Summyvoc" page was created under the shared page, set as destination, auto-export on
+    expect(created).toBe(1);
+    expect(stored.config).toMatchObject({ destinationId: 'page-1', destinationType: 'page', destinationTitle: 'Summyvoc', autoExport: true });
+
     const dest = (await alice.get('/api/integrations/notion/destinations')).body.destinations[0];
     expect(dest).toMatchObject({ id: 'dest1', title: 'Réunions', type: 'page' });
 
-    // no destination yet → clear, permanent error
-    await post(alice, `/api/recordings/${recId}/notion/export`, { content: 'summary' });
-    await drainQueue();
-    expect((await prisma.processingJob.findFirstOrThrow({ where: { type: 'NOTION_EXPORT' } })).error).toMatch(/destination/i);
-
-    await put(alice, '/api/integrations/notion/config', { destinationId: 'dest1', destinationType: 'page', autoExport: false });
     await post(alice, `/api/recordings/${recId}/notion/export`, { content: 'summary' });
     await drainQueue();
     let exp = (await alice.get(`/api/recordings/${recId}`)).body.exports;
     expect(exp).toHaveLength(1);
-    expect(exp[0]).toMatchObject({ provider: 'notion', contentKind: 'summary', url: 'https://notion.so/page-1' });
+    expect(exp[0]).toMatchObject({ provider: 'notion', contentKind: 'summary', url: 'https://notion.so/page-2' });
 
     // edit then export again: same page updated, never a duplicate
     await put(alice, `/api/documents/${docId}`, { contentMd: '# Réunion produit\n\n## Résumé général\nNouveau contenu.\n' });
@@ -353,7 +352,7 @@ describe('intégration Notion (API simulée)', () => {
     await drainQueue();
     exp = (await alice.get(`/api/recordings/${recId}`)).body.exports;
     expect(exp).toHaveLength(1);
-    expect(created).toBe(1);
+    expect(created).toBe(2); // the setup page + one export page: the update did not create a duplicate
     expect(fetchLog.some((f) => f.method === 'DELETE' && f.url.includes('/blocks/old1'))).toBe(true);
 
     expect((await del(alice, '/api/integrations/notion')).status).toBe(204);

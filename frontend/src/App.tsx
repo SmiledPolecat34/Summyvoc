@@ -31,10 +31,15 @@ function Protected() {
   const loc = useLocation();
   if (loading) return <Fallback />;
   if (!me) return <Navigate to="/login" replace />;
-  if (me.user.mustChangePassword && loc.pathname !== '/settings') return <Navigate to="/settings" replace />;
   // Gate order: temporary password -> acceptance of the terms/privacy/recording duties -> app (+ tutorial).
-  if (!hasConsented(me.user.preferences)) return loc.pathname === '/consent' ? <Suspense fallback={<Fallback />}><Outlet /></Suspense> : <Navigate to="/consent" replace />;
-  if (loc.pathname === '/consent') return <Navigate to="/" replace />;
+  // While the password must be changed, ONLY /settings is reachable: the consent gate must not bounce the user back to
+  // /consent from there (that made the two redirects ping-pong forever).
+  if (me.user.mustChangePassword) {
+    if (loc.pathname !== '/settings') return <Navigate to="/settings" replace />;
+  } else {
+    if (!hasConsented(me.user.preferences)) return loc.pathname === '/consent' ? <Suspense fallback={<Fallback />}><Outlet /></Suspense> : <Navigate to="/consent" replace />;
+    if (loc.pathname === '/consent') return <Navigate to="/" replace />;
+  }
   return <AppLayout><Suspense fallback={<Fallback />}><Outlet /></Suspense></AppLayout>;
 }
 

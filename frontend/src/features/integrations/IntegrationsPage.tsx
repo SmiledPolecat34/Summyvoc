@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { ExternalLink, Plug } from 'lucide-react';
 import { api } from '../../services/api';
-import { errMsg, useToast } from '../../hooks/core';
+import { errMsg, useAuth, useToast } from '../../hooks/core';
 import { Badge, Button, Input, PageHeader, Select, Skeleton } from '../../components/ui';
 
 interface Integ { provider: string; workspaceName: string | null; status: string; config: { destinationId?: string; destinationType?: 'page' | 'database'; destinationTitle?: string; autoExport?: boolean } }
@@ -13,14 +13,16 @@ export default function IntegrationsPage() {
   const qc = useQueryClient();
   const toast = useToast();
   const [sp, setSp] = useSearchParams();
-  const q = useQuery({ queryKey: ['integrations'], queryFn: () => api<{ integrations: Integ[]; available: { notion: { configured: boolean } } }>('/integrations') });
+  const q = useQuery({ queryKey: ['integrations'], queryFn: () => api<{ integrations: Integ[]; available: { notion: { configured: boolean; redirectUri?: string } } }>('/integrations') });
   const notion = q.data?.integrations.find((i) => i.provider === 'notion');
   const [search, setSearch] = useState('');
+  const { me } = useAuth();
+  const isAdmin = me?.user.role === 'ADMIN';
 
   useEffect(() => {
     const r = sp.get('notion');
     if (!r) return;
-    toast(r === 'connected' ? 'Notion connecté' : r === 'denied' ? 'Connexion Notion refusée' : 'Échec de la connexion Notion', r === 'connected' ? 'ok' : 'error');
+    toast(r === 'ready' ? 'Notion connecté et configuré : vos comptes rendus et fiches seront exportés automatiquement' : r === 'connected' ? 'Notion connecté : choisissez une destination' : r === 'denied' ? 'Connexion Notion refusée' : 'Échec de la connexion Notion', r === 'ready' || r === 'connected' ? 'ok' : 'error');
     sp.delete('notion');
     setSp(sp, { replace: true });
     void qc.invalidateQueries({ queryKey: ['integrations'] });
@@ -29,6 +31,11 @@ export default function IntegrationsPage() {
   const dests = useQuery({ queryKey: ['notion-dest', search], enabled: Boolean(notion), queryFn: () => api<{ destinations: Dest[] }>(`/integrations/notion/destinations?q=${encodeURIComponent(search)}`), retry: false });
   const connect = useMutation({ mutationFn: () => api<{ url: string }>('/integrations/notion/connect'), onSuccess: (r) => { window.location.href = r.url; }, onError: (e) => toast(errMsg(e), 'error') });
   const disconnect = useMutation({ mutationFn: () => api('/integrations/notion', { method: 'DELETE' }), onSuccess: () => void qc.invalidateQueries({ queryKey: ['integrations'] }) });
+  const autoSetup = useMutation({
+    mutationFn: () => api('/integrations/notion/auto-setup', { method: 'POST' }),
+    onSuccess: () => { toast('Destination créée et export automatique activé', 'ok'); void qc.invalidateQueries({ queryKey: ['integrations'] }); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
   const config = useMutation({
     mutationFn: (body: object) => api('/integrations/notion/config', { method: 'PUT', body }),
     onSuccess: () => { toast('Réglages enregistrés', 'ok'); void qc.invalidateQueries({ queryKey: ['integrations'] }); },
@@ -43,11 +50,28 @@ export default function IntegrationsPage() {
           <section>
             <div className="mb-3 flex items-center gap-2"><h2 className="font-semibold">Notion</h2>{notion ? <Badge tone="ok">Connecté{notion.workspaceName ? ` · ${notion.workspaceName}` : ''}</Badge> : <Badge>Non connecté</Badge>}</div>
             {!q.data?.available.notion.configured ? (
-              <p className="max-w-xl text-sm text-muted">Ce serveur n’a pas d’intégration Notion configurée (variables <code>NOTION_CLIENT_ID</code>, <code>NOTION_CLIENT_SECRET</code>, <code>NOTION_REDIRECT_URI</code>). Voir la documentation de déploiement.</p>
+              isAdmin ? (
+                <div className="max-w-2xl space-y-3 text-sm">
+                  <p className="text-muted">Notion n’est pas encore activé sur ce serveur. Cette étape se fait <strong className="text-ink">une seule fois</strong>, par l’administrateur ; ensuite chaque utilisateur se connecte en un clic (la connexion Notion peut se faire avec « Continuer avec Google »).</p>
+                  <ol className="list-decimal space-y-1.5 pl-5 text-muted">
+                    <li>Sur <a className="text-accent underline" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">notion.so/profile/integrations</a> : « Nouvelle intégration », type <strong className="text-ink">Public</strong>.</li>
+                    <li>Dans « Redirect URIs », collez : <code className="break-all rounded bg-sunken px-1.5 py-0.5 text-ink">{q.data?.available.notion.redirectUri}</code></li>
+                    <li>Copiez « OAuth client ID » et « OAuth client secret » dans les variables <code>NOTION_CLIENT_ID</code> et <code>NOTION_CLIENT_SECRET</code> du serveur, et mettez l’URI ci-dessus dans <code>NOTION_REDIRECT_URI</code>.</li>
+                    <li>Redémarrez le serveur : le bouton « Connecter Notion » apparaît ici.</li>
+                  </ol>
+                </div>
+              ) : <p className="max-w-xl text-sm text-muted">Notion n’est pas activé sur ce serveur. Demandez à l’administrateur de l’activer (opération unique) : vous pourrez ensuite vous connecter en un clic.</p>
             ) : !notion ? (
-              <div className="max-w-xl"><p className="mb-3 text-sm text-muted">Autorisez Summyvoc à créer des pages dans votre espace Notion. Vous choisirez les pages partagées sur l’écran d’autorisation de Notion. Le contenu des exports est envoyé à Notion.</p><Button variant="primary" loading={connect.isPending} onClick={() => connect.mutate()}><Plug className="size-4" />Connecter Notion</Button></div>
+              <div className="max-w-xl"><p className="mb-3 text-sm text-muted">Un clic : Notion vous demande de vous connecter (vous pouvez utiliser votre compte Google) et de choisir les pages à partager. Summyvoc crée alors lui-même une page « Summyvoc », en fait la destination et active l’export automatique. Le contenu exporté est envoyé à Notion.</p><Button variant="primary" loading={connect.isPending} onClick={() => connect.mutate()}><Plug className="size-4" />Connecter Notion</Button></div>
             ) : (
               <div className="max-w-xl space-y-4">
+                {!notion.config.destinationId && (
+                  <div role="status" className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm">
+                    <p className="text-warn">Aucune page n’a encore été partagée avec Summyvoc.</p>
+                    <p className="mt-1 text-muted">Dans Notion, ouvrez une page → « ••• » → « Connexions » → ajoutez Summyvoc, puis cliquez ci-dessous.</p>
+                    <Button size="sm" className="mt-2" loading={autoSetup.isPending} onClick={() => autoSetup.mutate()}>Configurer automatiquement</Button>
+                  </div>
+                )}
                 <div>
                   <p className="mb-1.5 text-sm font-medium">Destination des exports {notion.config.destinationTitle && <span className="font-normal text-muted">— actuelle : {notion.config.destinationTitle}</span>}</p>
                   <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher une page ou une base partagée…" aria-label="Rechercher une destination" />
