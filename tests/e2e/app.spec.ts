@@ -1,0 +1,146 @@
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { E2E } from '../../playwright.config';
+
+// NOTE: Groq is replaced by tests/e2e/fake-groq.mjs. These tests prove Summyvoc's own flows end to end
+// (real browser, real server, real PostgreSQL, real ffmpeg) but NOT the quality of real AI output.
+
+const ffmpeg = (createRequire(import.meta.url)('@ffmpeg-installer/ffmpeg') as { path: string }).path;
+function media(kind: 'wav' | 'mp4'): string {
+  const out = join(mkdtempSync(join(tmpdir(), 'sv-e2e-')), `sample.${kind}`);
+  const audio = ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=3'];
+  const args = kind === 'mp4' ? [...audio, '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', out] : [...audio, out];
+  execFileSync(ffmpeg, ['-y', '-loglevel', 'error', ...args]);
+  return out;
+}
+
+async function submitLogin(page: Page, email: string, password: string) {
+  await page.goto('/login');
+  await page.getByLabel('Adresse e-mail').fill(email);
+  await page.getByLabel('Mot de passe').fill(password);
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+}
+/** Logs in and waits until the session cookie is usable (the app leaves /login). */
+async function login(page: Page, email: string, password: string) {
+  await submitLogin(page, email, password);
+  await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+}
+
+const BOB = { name: 'Bob', email: 'bob@example.test', temp: 'Temp-Passw0rd-123', final: 'Bob-Final-Passw0rd-1' };
+let recordingUrl = '';
+
+test.describe.configure({ mode: 'serial' });
+
+test('1. connexion refusée avec un mauvais mot de passe, acceptée avec le bon', async ({ page }) => {
+  await submitLogin(page, E2E.adminEmail, 'mauvais-mot-de-passe');
+  await expect(page.getByRole('alert')).toContainText('Identifiants invalides');
+  await login(page, E2E.adminEmail, E2E.adminPassword);
+  await expect(page.getByRole('heading', { name: /Bonjour/ })).toBeVisible();
+});
+
+test('2. import WAV → transcription → compte rendu → modification → recherche → fiche', async ({ page }) => {
+  await login(page, E2E.adminEmail, E2E.adminPassword);
+  await page.goto('/import');
+  await page.locator('input[type=file]').setInputFiles(media('wav'));
+  await expect(page.getByText('Transcription lancée en arrière-plan')).toBeVisible();
+  await page.getByRole('link', { name: 'Suivre l’avancement' }).click();
+  await expect(page.getByText('Terminé').first()).toBeVisible();
+  recordingUrl = new URL(page.url()).pathname;
+
+  await page.getByRole('tab', { name: 'Transcription' }).click();
+  await expect(page.getByText('Le budget est validé.')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Compte rendu' }).click();
+  await page.getByRole('button', { name: 'Générer le compte rendu' }).click();
+  await expect(page.getByRole('heading', { name: 'Décisions prises' })).toBeVisible();
+
+  // manual edit, then regeneration must ask for confirmation
+  await page.getByRole('button', { name: 'Modifier' }).click();
+  const editor = page.getByRole('textbox', { name: 'Éditeur du document' });
+  await editor.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' Ajout manuel.');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByText('modifié manuellement')).toBeVisible();
+  await page.getByText('Régénérer', { exact: true }).click();
+  await page.getByRole('button', { name: 'Régénérer tout le document' }).click();
+  await expect(page.getByRole('dialog', { name: 'Écraser vos modifications ?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Conserver mon texte' }).click();
+
+  // global search (Ctrl+K), accent/case-insensitive
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Rechercher' }).last().fill('BUDGET VALIDE');
+  await expect(page.locator('[role=listbox] [role=option]').first()).toContainText('validé');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('tab', { name: 'Fiche' }).click();
+  await page.getByRole('button', { name: 'Générer la fiche' }).click();
+  await expect(page.getByRole('heading', { name: 'Concepts essentiels' })).toBeVisible();
+});
+
+test('3. quiz avec correction, chat avec citations, exports', async ({ page }) => {
+  await login(page, E2E.adminEmail, E2E.adminPassword);
+  await page.goto(`${recordingUrl}?tab=quiz`);
+  await page.getByRole('button', { name: 'Générer un quiz' }).click();
+  await page.getByRole('link', { name: /Quiz —/ }).first().click();
+  await page.getByLabel(/Mars/).check();
+  await page.getByText('Vrai', { exact: true }).click();
+  await page.getByRole('button', { name: 'Corriger' }).click();
+  await expect(page.getByText('2 / 2')).toBeVisible();
+
+  await page.goto(`${recordingUrl}?tab=chat`);
+  await page.getByRole('textbox', { name: 'Votre question' }).fill('Quel budget ?');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Le budget a été validé')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'S1' }).first()).toBeVisible();
+
+  await page.goto(`${recordingUrl}?tab=exports`);
+  for (const [label, ext] of [['PDF', 'pdf'], ['Word', 'docx'], ['Markdown', 'md'], ['Texte brut', 'txt'], ['Sous-titres SRT', 'srt']] as const) {
+    const row = page.getByRole('listitem').filter({ hasText: label }).first();
+    const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Télécharger' }).click()]);
+    expect(download.suggestedFilename().endsWith(`.${ext}`)).toBe(true);
+  }
+});
+
+test('4. import MP4 : seule la piste audio est traitée', async ({ page }) => {
+  await login(page, E2E.adminEmail, E2E.adminPassword);
+  await page.goto('/import');
+  await page.locator('input[type=file]').setInputFiles(media('mp4'));
+  await page.getByRole('link', { name: 'Suivre l’avancement' }).click();
+  await expect(page.getByText('Terminé').first()).toBeVisible();
+  await page.getByRole('tab', { name: 'Transcription' }).click();
+  await expect(page.getByText('Bonjour à tous.')).toBeVisible();
+});
+
+test('5. administration : création d’un compte, changement de mot de passe forcé, isolation des données', async ({ page, browser }) => {
+  await login(page, E2E.adminEmail, E2E.adminPassword);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: 'Créer un compte' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Créer un compte' });
+  await dialog.getByLabel('Nom').fill(BOB.name);
+  await dialog.getByLabel('E-mail').fill(BOB.email);
+  await dialog.getByLabel('Mot de passe temporaire').fill(BOB.temp);
+  await dialog.getByRole('button', { name: 'Créer', exact: true }).click();
+  await expect(page.getByText(BOB.email)).toBeVisible();
+
+  const ctx = await browser.newContext();
+  const bob = await ctx.newPage();
+  await login(bob, BOB.email, BOB.temp);
+  await expect(bob).toHaveURL(/\/settings$/); // forced password change
+  await bob.getByLabel('Mot de passe actuel').fill(BOB.temp);
+  await bob.getByLabel('Nouveau mot de passe').fill(BOB.final);
+  await bob.getByRole('button', { name: 'Modifier', exact: true }).click();
+  await expect(bob.getByText('Mot de passe modifié')).toBeVisible();
+
+  await bob.goto('/recordings');
+  await expect(bob.getByText('Rien à afficher')).toBeVisible();
+  await bob.goto(recordingUrl); // the admin's recording by direct URL
+  await expect(bob.getByRole('alert')).toContainText('introuvable');
+  await bob.goto('/admin');
+  await expect(bob.getByRole('heading', { name: /Bonjour/ })).toBeVisible(); // not an admin: redirected home
+  await ctx.close();
+});
