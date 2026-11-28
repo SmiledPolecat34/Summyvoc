@@ -1,0 +1,118 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { createUserSchema, passwordSchema, userLimitsSchema } from '@summyvoc/shared';
+import { conflict, forbidden, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
+import { hashPassword, requireAdmin, requireAuth } from '../auth/auth.js';
+
+export const adminRouter = Router();
+adminRouter.use(requireAuth, requireAdmin);
+
+const userSelect = {
+  id: true, name: true, email: true, role: true, active: true, mustChangePassword: true, limits: true, createdAt: true,
+} as const;
+
+// NOTE: the admin only ever sees counts and metadata, never recordings/transcripts/documents.
+adminRouter.get(
+  '/users',
+  h(async (_req, res) => {
+    const users = await prisma.user.findMany({ select: { ...userSelect, _count: { select: { recordings: true } } }, orderBy: { createdAt: 'asc' } });
+    const withUsage = await Promise.all(
+      users.map(async (u) => ({ ...u, effectiveLimits: resolveLimits(u.limits), usageToday: await usageToday(u.id) })),
+    );
+    res.json({ users: withUsage });
+  }),
+);
+
+adminRouter.post(
+  '/users',
+  h(async (req, res) => {
+    const d = parse(createUserSchema, req.body);
+    if (await prisma.user.findUnique({ where: { email: d.email } })) throw conflict('Cet e-mail existe déjà');
+    const u = await prisma.user.create({
+      data: { name: d.name, email: d.email, role: d.role, passwordHash: await hashPassword(d.password), mustChangePassword: true },
+      select: userSelect,
+    });
+    res.status(201).json({ user: u });
+  }),
+);
+
+const patchSchema = z.object({
+  active: z.boolean().optional(),
+  role: z.enum(['ADMIN', 'USER']).optional(),
+  limits: userLimitsSchema.optional(),
+  name: z.string().min(1).max(100).optional(),
+});
+
+async function guardLastAdmin(targetId: string, wouldRemoveAdmin: boolean) {
+  if (!wouldRemoveAdmin) return;
+  const others = await prisma.user.count({ where: { role: 'ADMIN', active: true, NOT: { id: targetId } } });
+  if (others === 0) throw forbidden('Impossible : il doit rester au moins un administrateur actif');
+}
+
+adminRouter.patch(
+  '/users/:id',
+  h(async (req, res) => {
+    const id = String(req.params.id);
+    const d = parse(patchSchema, req.body);
+    const target = await prisma.user.findUnique({ where: { id } });
+    if (!target) throw notFound();
+    await guardLastAdmin(id, target.role === 'ADMIN' && (d.active === false || d.role === 'USER'));
+    const u = await prisma.user.update({ where: { id }, data: d, select: userSelect });
+    if (d.active === false) await prisma.session.deleteMany({ where: { userId: id } });
+    res.json({ user: u });
+  }),
+);
+
+adminRouter.post(
+  '/users/:id/reset-password',
+  h(async (req, res) => {
+    const id = String(req.params.id);
+    const { password } = parse(z.object({ password: passwordSchema }), req.body);
+    if (!(await prisma.user.findUnique({ where: { id } }))) throw notFound();
+    await prisma.user.update({ where: { id }, data: { passwordHash: await hashPassword(password), mustChangePassword: true, failedLogins: 0, lockedUntil: null } });
+    await prisma.session.deleteMany({ where: { userId: id } });
+    res.status(204).end();
+  }),
+);
+
+adminRouter.delete(
+  '/users/:id',
+  h(async (req, res) => {
+    const id = String(req.params.id);
+    const target = await prisma.user.findUnique({ where: { id } });
+    if (!target) throw notFound();
+    if (id === req.user!.id) throw forbidden('Vous ne pouvez pas supprimer votre propre compte ici');
+    await guardLastAdmin(id, target.role === 'ADMIN');
+    await prisma.user.delete({ where: { id } }); // cascades to every owned row
+    res.status(204).end();
+  }),
+);
+
+adminRouter.get(
+  '/stats',
+  h(async (_req, res) => {
+    const since = new Date(Date.now() - 30 * 864e5);
+    const [users, recordings, documents, jobsByStatus, usage] = await Promise.all([
+      prisma.user.count(),
+      prisma.recording.count(),
+      prisma.document.count(),
+      prisma.processingJob.groupBy({ by: ['status'], _count: true }),
+      prisma.usageLog.groupBy({
+        by: ['userId', 'kind', 'model'],
+        where: { createdAt: { gte: since } },
+        _count: true,
+        _sum: { audioSeconds: true, inputTokens: true, outputTokens: true },
+      }),
+    ]);
+    const names = new Map((await prisma.user.findMany({ select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    res.json({
+      totals: { users, recordings, documents },
+      jobs: Object.fromEntries(jobsByStatus.map((j) => [j.status, j._count])),
+      usage30d: usage.map((u) => ({
+        user: names.get(u.userId) ?? u.userId, kind: u.kind, model: u.model, requests: u._count,
+        audioMinutes: Math.round(((u._sum.audioSeconds ?? 0) / 60) * 10) / 10,
+        inputTokens: u._sum.inputTokens ?? 0, outputTokens: u._sum.outputTokens ?? 0,
+      })),
+    });
+  }),
+);
