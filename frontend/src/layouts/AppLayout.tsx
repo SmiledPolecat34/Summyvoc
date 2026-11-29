@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, CircleHelp, FileText, FolderClosed, GraduationCap, HardDrive, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
+import { Activity, BookOpen, CircleHelp, FileText, Flag, FolderClosed, GraduationCap, HardDrive, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
 import { useAuth, useHotkey, useTheme } from '../hooks/core';
 import { CommandPalette } from '../features/search/CommandPalette';
 import { Tour, TUTORIAL_EVENT } from '../features/help/Tour';
 import { hasConsented } from '../features/legal/consent';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { CopyText } from '../components/CopyText';
 import { fmtBytes, type StorageSummary } from '../features/storage/storage';
 
 const cx = (...a: (string | false)[]) => a.filter(Boolean).join(' ');
@@ -28,6 +29,7 @@ const NAV = [
   { to: '/storage', label: 'Stockage', icon: HardDrive },
   { to: '/integrations', label: 'Intégrations', icon: Plug },
   { to: '/help', label: 'Aide et FAQ', icon: CircleHelp },
+  { to: '/report', label: 'Signaler un problème', icon: Flag },
   { to: '/settings', label: 'Paramètres', icon: Settings },
 ] as const;
 
@@ -100,7 +102,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         )}
         <div className="flex items-center gap-2 border-t border-line p-3">
           <div className="grid size-8 place-items-center rounded-full bg-sunken text-xs font-semibold">{me?.user.name.slice(0, 2).toUpperCase()}</div>
-          <div className="min-w-0 flex-1 text-xs"><p className="truncate font-medium">{me?.user.name}</p><p className="truncate text-muted">{me?.user.email}</p></div>
+          <div className="min-w-0 flex-1 text-xs"><p className="truncate font-medium">{me?.user.name}</p><p className="truncate text-muted">{me?.user.email && <CopyText text={me.user.email} className="max-w-full truncate" />}</p></div>
           <button aria-label={theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'} onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')} className="rounded-md p-1.5 text-muted hover:bg-sunken">
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>

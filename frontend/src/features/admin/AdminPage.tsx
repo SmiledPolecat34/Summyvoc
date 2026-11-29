@@ -4,6 +4,8 @@ import { api } from '../../services/api';
 import { errMsg, useAuth, useToast } from '../../hooks/core';
 import { CredentialsCard, generatePassword } from './credentials';
 import { QuotaPanel } from '../dashboard/QuotaPanel';
+import { ReportsPanel } from './ReportsPanel';
+import { CopyText } from '../../components/CopyText';
 import { Badge, Button, Dialog, Field, Input, PageHeader, Select, Skeleton } from '../../components/ui';
 
 interface AdminUser {
@@ -48,7 +50,7 @@ export default function AdminPage() {
             <tbody className="divide-y divide-line">
               {users.data?.users.map((u) => (
                 <tr key={u.id} className={u.active ? '' : 'opacity-60'}>
-                  <td className="px-4 py-2.5"><p className="font-medium">{u.name}{!u.active && <span className="ml-2"><Badge tone="warn">Désactivé</Badge></span>}</p><p className="text-xs text-muted">{u.email} · {u._count.recordings} enreg.</p></td>
+                  <td className="px-4 py-2.5"><p className="font-medium">{u.name}{!u.active && <span className="ml-2"><Badge tone="warn">Désactivé</Badge></span>}</p><p className="text-xs text-muted"><CopyText text={u.email} />{' '}· {u._count.recordings} enreg.</p></td>
                   <td className="px-2"><Badge tone={u.role === 'ADMIN' ? 'accent' : 'neutral'}>{u.role}</Badge></td>
                   <td className="px-2 text-xs text-muted">{Math.round(u.usageToday.audioMinutes)} min · {u.usageToday.llmRequests} req.</td>
                   <td className="px-2 text-xs text-muted">{u.effectiveLimits.dailyAudioMinutes} min · {u.effectiveLimits.dailyLlmRequests} req. · {u.effectiveLimits.storageMb} Mo</td>
@@ -72,6 +74,8 @@ export default function AdminPage() {
           <p className="mt-2 text-xs text-muted">Les quotas du service d’IA sont globaux à la clé API : ces limites par utilisateur servent à répartir l’usage entre vous.</p>
         </section>
       )}
+
+      <ReportsPanel />
 
       <Dialog open={creating} onClose={() => setCreating(false)} title="Créer un compte">
         <form onSubmit={submit} className="space-y-3">

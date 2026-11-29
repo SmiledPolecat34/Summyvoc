@@ -19,6 +19,7 @@ const IntegrationsPage = lazy(() => import('./features/integrations/Integrations
 const SettingsPage = lazy(() => import('./features/auth/SettingsPage'));
 const AdminPage = lazy(() => import('./features/admin/AdminPage'));
 const StoragePage = lazy(() => import('./features/storage/StoragePage'));
+const ReportPage = lazy(() => import('./features/report/ReportPage'));
 const HelpPage = lazy(() => import('./features/help/HelpPage'));
 const JobsPage = lazy(() => import('./features/jobs/JobsPage'));
 const LegalPage = lazy(() => import('./features/legal/LegalPage'));
@@ -74,6 +75,7 @@ export function App() {
           <Route path="integrations" element={<IntegrationsPage />} />
           <Route path="consent" element={<ConsentPage />} />
           <Route path="help" element={<HelpPage />} />
+          <Route path="report" element={<ReportPage />} />
           <Route path="jobs" element={<JobsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route element={<AdminOnly />}>
