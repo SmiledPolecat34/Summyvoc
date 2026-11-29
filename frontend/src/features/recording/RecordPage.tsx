@@ -6,6 +6,7 @@ import { api } from '../../services/api';
 import type { Folder } from '../../services/types';
 import { errMsg, fmtClock, useToast } from '../../hooks/core';
 import { Button, Field, Input, PageHeader, Select } from '../../components/ui';
+import { TranscriptionOptions, useTranscriptionOptions } from './TranscriptionOptions';
 import { capabilities, CaptureError, listMics, LiveRecorder, openCapture, readLevel, type Capture, type LinkStatus, type SourceMode } from './capture';
 import { Waveform } from './Waveform';
 
@@ -40,6 +41,7 @@ export default function RecordPage() {
   const [link, setLink] = useState<{ status: LinkStatus; uploaded: number; pending: number }>({ status: 'connected', uploaded: 0, pending: 0 });
 
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+  const tOpts = useTranscriptionOptions();
   const [saveError, setSaveError] = useState<string | null>(null);
   const stopRef = useRef<() => void>(() => undefined);
   const capture = useRef<Capture | null>(null);
@@ -126,7 +128,7 @@ export default function RecordPage() {
     try {
       if (!capture.current) await open();
       const c = capture.current!;
-      const created = await api<{ recording: { id: string } }>('/recordings', { body: { source: mode, title: title || undefined, language: language || undefined, folderId: folderId || undefined } });
+      const created = await api<{ recording: { id: string } }>('/recordings', { body: { source: mode, title: title || undefined, language: language || undefined, folderId: folderId || undefined, glossary: tOpts.glossary || undefined, highQuality: tOpts.highQuality || undefined } });
       recId.current = created.recording.id;
       const r = new LiveRecorder(c.stream, created.recording.id, (status, uploaded, pending) => setLink({ status, uploaded, pending }));
       recorder.current = r;
@@ -254,6 +256,8 @@ export default function RecordPage() {
         )}
         <Field label="Dossier"><Select value={folderId} onChange={(e) => setFolderId(e.target.value)}><option value="">Aucun</option>{folders.data?.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></Field>
       </div>
+
+      <TranscriptionOptions {...tOpts} />
 
       {phase === 'testing' && (
         <div className="mt-6 rounded-xl border border-line bg-surface p-4">

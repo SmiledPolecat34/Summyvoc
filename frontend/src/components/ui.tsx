@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { fmtHour, fmtIn } from '../hooks/core';
 
 const cx = (...a: (string | false | undefined)[]) => a.filter(Boolean).join(' ');
@@ -26,6 +26,25 @@ export function Button({ variant = 'secondary', loading, size = 'md', className,
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 text-sm placeholder:text-muted/70 focus-visible:border-accent';
 export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(field, 'h-9', className)} />;
+/** Champ mot de passe avec bouton « afficher / masquer » (œil). À utiliser pour tout champ masqué. */
+export function PasswordInput({ className, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="relative">
+      <Input {...p} type={shown ? 'text' : 'password'} className={cx('pr-10', className)} />
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        aria-label={shown ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+        aria-pressed={shown}
+        title={shown ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+        className="absolute inset-y-0 right-0 grid w-9 place-items-center rounded-r-lg text-muted hover:text-ink"
+      >
+        {shown ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+      </button>
+    </div>
+  );
+}
 export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(field, 'py-2', className)} />;
 export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(field, 'h-9 pr-8', className)} />;
 
