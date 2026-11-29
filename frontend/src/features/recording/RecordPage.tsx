@@ -79,11 +79,14 @@ export default function RecordPage() {
   }, [phase, paused]);
 
   // Leaving the page must release devices and warn if a recording is live.
+  // (Le nettoyage de la capture ne doit PAS dépendre de `phase` : sinon chaque changement de phase
+  // coupe le micro / le partage et ferme l'AudioContext, d'où un enregistrement muet.)
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (phase === 'recording') e.preventDefault(); };
     window.addEventListener('beforeunload', warn);
-    return () => { window.removeEventListener('beforeunload', warn); capture.current?.stop(); };
+    return () => window.removeEventListener('beforeunload', warn);
   }, [phase]);
+  useEffect(() => () => { capture.current?.stop(); }, []);
 
   const open = useCallback(async () => {
     setError(null);
