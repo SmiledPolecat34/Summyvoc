@@ -1,4 +1,4 @@
-import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { appendFile, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import express, { Router } from 'express';
 import multer from 'multer';
@@ -10,6 +10,7 @@ import {
 import { env } from '../../config/env.js';
 import { HttpError, badRequest, conflict, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
+import { assertStorage } from '../storage/storage.js';
 import { enqueue, resumeNow } from '../jobs/queue.js';
 import { retryFailedJob } from '../jobs/retry.js';
 import { ensureRecordingDir, recordingDir, removeRecordingDir } from '../transcription/handler.js';
@@ -47,7 +48,7 @@ recordingsRouter.get(
       userId: req.user!.id,
       ...(q.folderId ? { folderId: q.folderId } : {}),
       ...(q.favorite ? { favorite: true } : {}),
-      ...(q.status ? { status: q.status as never } : {}),
+      status: (q.status ?? { not: 'DRAFT' }) as never, // DRAFT = import par morceaux en cours : masqué tant qu'il n'est pas terminé
       ...(q.hasDoc ? { documents: { some: { type: q.hasDoc } } } : {}),
       ...(q.search ? { searchText: { contains: normalizeForSearch(q.search) } } : {}),
     };
@@ -66,6 +67,7 @@ recordingsRouter.post(
   '/',
   h(async (req, res) => {
     const d = parse(createRecordingSchema, req.body);
+    await assertStorage(req.user!.id);
     if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
     const title = d.title ?? `Enregistrement du ${new Date().toLocaleString('fr-FR')}`;
     const rec = await prisma.recording.create({
@@ -226,6 +228,7 @@ recordingsRouter.post(
     if (!file) throw badRequest('Fichier manquant');
     try {
       const body = parse(z.object({ title: z.string().max(200).optional(), language: z.string().min(2).max(10).optional(), folderId: z.string().optional() }), req.body);
+      await assertStorage(req.user!.id);
       if (body.folderId) await ownedFolder(req.user!.id, body.folderId);
       const title = (body.title ?? file.originalname.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
       const rec = await prisma.recording.create({
@@ -238,6 +241,89 @@ recordingsRouter.post(
       await rm(file.destination, { recursive: true, force: true }).catch(() => undefined);
       throw e;
     }
+  }),
+);
+
+/* ----------------------------- resumable chunked import -----------------------------
+ * Gros fichiers : envoi par morceaux de 8 Mo, reprenable après coupure (le serveur est la source de vérité :
+ * la taille du fichier partiel sur disque = nombre d'octets reçus). Chaque morceau est idempotent. */
+const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+const partPath = (id: string) => join(recordingDir(id), 'upload.part');
+
+type UploadMeta = { name: string; size: number; ext: string };
+
+async function ownedUpload(userId: string, id: string) {
+  const rec = await ownedRecording(userId, id);
+  const up = (rec.metadata as { upload?: UploadMeta }).upload;
+  if (rec.status !== 'DRAFT' || !up) throw conflict('Cet envoi n’est plus en cours', 'UPLOAD_CLOSED');
+  return { rec, up };
+}
+const receivedBytes = async (id: string) => (await stat(partPath(id)).catch(() => null))?.size ?? 0;
+
+recordingsRouter.get('/uploads/config', h(async (_req, res) => void res.json({ maxBytes: MAX_BYTES, chunkBytes: UPLOAD_CHUNK_BYTES })));
+
+recordingsRouter.post(
+  '/uploads',
+  h(async (req, res) => {
+    const d = parse(z.object({ name: z.string().min(1).max(300), size: z.number().int().positive(), title: z.string().max(200).optional(), language: z.string().min(2).max(10).optional(), folderId: z.string().optional() }), req.body);
+    const ext = extname(d.name).slice(1).toLowerCase();
+    if (!(ACCEPTED_AUDIO_EXTENSIONS as readonly string[]).includes(ext)) throw badRequest(`Format non pris en charge (.${ext}). Formats : ${ACCEPTED_AUDIO_EXTENSIONS.join(', ')}`);
+    if (d.size > MAX_BYTES) throw new HttpError(413, `Fichier trop volumineux (max ${env.MAX_UPLOAD_SIZE_MB} Mo)`, 'TOO_LARGE');
+    await assertStorage(req.user!.id);
+    if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
+    const title = (d.title ?? d.name.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
+    const meta: UploadMeta = { name: d.name.slice(0, 300), size: d.size, ext };
+    const rec = await prisma.recording.create({
+      data: { userId: req.user!.id, title, source: 'IMPORT', language: d.language, folderId: d.folderId, status: 'DRAFT', searchText: recSearchText(title, []), metadata: { upload: meta } },
+    });
+    await ensureRecordingDir(rec.id);
+    await writeFile(partPath(rec.id), '');
+    res.status(201).json({ id: rec.id, received: 0, size: d.size, chunkBytes: UPLOAD_CHUNK_BYTES });
+  }),
+);
+
+/** Where to resume from (after a dropped connection, a reload, or a server restart that wiped the partial file). */
+recordingsRouter.get(
+  '/uploads/:id',
+  h(async (req, res) => {
+    const { rec, up } = await ownedUpload(req.user!.id, String(req.params.id));
+    await ensureRecordingDir(rec.id);
+    if (!(await stat(partPath(rec.id)).catch(() => null))) await writeFile(partPath(rec.id), '');
+    res.json({ id: rec.id, received: await receivedBytes(rec.id), size: up.size, chunkBytes: UPLOAD_CHUNK_BYTES });
+  }),
+);
+
+recordingsRouter.put(
+  '/uploads/:id',
+  express.raw({ type: 'application/octet-stream', limit: UPLOAD_CHUNK_BYTES + 1024 * 1024 }),
+  h(async (req, res) => {
+    const { rec, up } = await ownedUpload(req.user!.id, String(req.params.id));
+    const offset = parse(z.coerce.number().int().min(0), req.query.offset);
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || body.length === 0) throw badRequest('Morceau vide');
+    await ensureRecordingDir(rec.id);
+    const have = await receivedBytes(rec.id);
+    // Retry of a chunk that already arrived (or a client that lost track): tell the client where we really are.
+    if (offset !== have) throw new HttpError(409, 'Décalage de l’envoi', 'OFFSET_MISMATCH', { received: have });
+    if (have + body.length > up.size) throw badRequest('Plus de données que la taille annoncée');
+    await appendFile(partPath(rec.id), body);
+    res.json({ received: have + body.length });
+  }),
+);
+
+recordingsRouter.post(
+  '/uploads/:id/complete',
+  h(async (req, res) => {
+    const { rec, up } = await ownedUpload(req.user!.id, String(req.params.id));
+    const have = await receivedBytes(rec.id);
+    if (have !== up.size) throw new HttpError(409, 'Envoi incomplet', 'OFFSET_MISMATCH', { received: have });
+    const dir = recordingDir(rec.id);
+    await rm(join(dir, 'parts'), { recursive: true, force: true });
+    const sourcePath = join(dir, `source.${up.ext}`);
+    await rename(partPath(rec.id), sourcePath);
+    const updated = await prisma.recording.update({ where: { id: rec.id }, data: { status: 'UPLOADED', metadata: { originalName: up.name, bytes: up.size } } });
+    const job = await enqueue({ userId: req.user!.id, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath, language: rec.language ?? null } });
+    res.status(202).json({ recording: updated, job });
   }),
 );
 
@@ -359,6 +445,9 @@ dashboardRouter.get(
 
 /** Remove stale scratch folders at boot (e.g. leftovers after a crash). */
 export async function cleanupTmp() {
+  // Envois par morceaux abandonnés depuis plus de 24 h : on supprime la ligne (le dossier est nettoyé ci-dessous).
+  const stale = await prisma.recording.findMany({ where: { status: 'DRAFT', updatedAt: { lt: new Date(Date.now() - 24 * 3600e3) } }, select: { id: true, metadata: true } });
+  for (const r of stale) if ((r.metadata as { upload?: unknown }).upload) { await prisma.recording.delete({ where: { id: r.id } }).catch(() => undefined); await removeRecordingDir(r.id).catch(() => undefined); }
   const root = recordingDir('x').replace(/[\\/]x$/, '');
   const { readdir } = await import('node:fs/promises');
   const entries = await readdir(root).catch(() => [] as string[]);

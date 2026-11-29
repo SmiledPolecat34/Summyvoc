@@ -199,10 +199,13 @@ export class LiveRecorder {
     this.waiters.splice(0).forEach((w) => w());
   }
 
-  /** Stops recording and resolves once every chunk has reached the server (or rejects if the server refuses). */
+  /**
+   * Stops recording and resolves once every chunk has reached the server (or rejects if the server refuses).
+   * Safe to call again after a failure: it re-sends whatever is still queued (nothing recorded is ever dropped).
+   */
   async stop(): Promise<void> {
-    if (this.stopped) return;
     this.stopped = true;
+    if (this.status === 'offline') this.status = 'connected';
     await new Promise<void>((resolve) => {
       this.rec.onstop = () => resolve();
       if (this.rec.state !== 'inactive') this.rec.stop();
@@ -211,6 +214,6 @@ export class LiveRecorder {
     await new Promise((r) => setTimeout(r, 50)); // last dataavailable is dispatched before onstop
     void this.drain();
     if (this.queue.length || this.draining) await new Promise<void>((r) => this.waiters.push(r));
-    if (this.status === 'offline') throw new Error('Le serveur a refusé des données audio.');
+    if ((this.status as LinkStatus) === 'offline') throw new Error('Le serveur a refusé des données audio.');
   }
 }

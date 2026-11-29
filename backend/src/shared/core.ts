@@ -80,6 +80,8 @@ export function safeEqual(a: string, b: string): boolean {
 export interface Limits {
   dailyAudioMinutes: number;
   dailyLlmRequests: number;
+  /** Stockage de donnees (texte) par utilisateur, en Mo. */
+  storageMb: number;
 }
 
 export function resolveLimits(userLimits: unknown): Limits {
@@ -87,6 +89,7 @@ export function resolveLimits(userLimits: unknown): Limits {
   return {
     dailyAudioMinutes: l.dailyAudioMinutes ?? env.DEFAULT_DAILY_AUDIO_MINUTES,
     dailyLlmRequests: l.dailyLlmRequests ?? env.DEFAULT_DAILY_LLM_REQUESTS,
+    storageMb: l.storageMb ?? env.DEFAULT_STORAGE_MB,
   };
 }
 

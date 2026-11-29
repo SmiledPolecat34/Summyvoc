@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
-const PORT = 54331;
+// Surchargeables (TEST_PG_PORT / TEST_PG_DIR) si un Postgres de test orphelin bloque le port ou le dossier par défaut.
+const PORT = Number(process.env.TEST_PG_PORT ?? 54331);
+const PG_DIR = process.env.TEST_PG_DIR ?? '.pg-test';
 const url = `postgresql://postgres:postgres@localhost:${PORT}/summyvoc_test`;
 
 export default defineConfig({
@@ -25,7 +27,7 @@ export default defineConfig({
       AUDIO_SEGMENT_SECONDS: '240',
       GROQ_TRANSCRIPTION_FALLBACKS: 'whisper-large-v3',
       MAX_CONCURRENT_JOBS: '2',
-      TMP_DIR: '.pg-test/tmp',
+      TMP_DIR: `${PG_DIR}/tmp`,
     },
   },
 });

@@ -1,0 +1,142 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { HardDrive, Trash2 } from 'lucide-react';
+import { api } from '../../services/api';
+import { errMsg, fmtDate, fmtDuration, useToast } from '../../hooks/core';
+import { Badge, Button, EmptyState, PageHeader, Select, Skeleton } from '../../components/ui';
+import { fmtBytes, type StorageSummary } from './storage';
+
+interface StorageRecording {
+  id: string; title: string; source: string; status: string; durationSec: number; createdAt: string; folderName: string | null;
+  transcriptBytes: number; documentBytes: number; flashcardBytes: number; totalBytes: number;
+}
+interface StorageData extends StorageSummary { recordings: StorageRecording[] }
+
+const PARTS: { key: keyof StorageSummary['breakdown']; label: string; color: string }[] = [
+  { key: 'transcripts', label: 'Transcriptions', color: 'bg-accent' },
+  { key: 'documents', label: 'Comptes rendus et fiches', color: 'bg-sky-500' },
+  { key: 'flashcards', label: 'Flashcards', color: 'bg-violet-500' },
+  { key: 'quizzes', label: 'Quiz', color: 'bg-amber-500' },
+  { key: 'chats', label: 'Chat IA', color: 'bg-rose-500' },
+  { key: 'other', label: 'Autres (titres, index)', color: 'bg-slate-400' },
+];
+
+type Sort = 'size' | 'recent' | 'old';
+
+export default function StoragePage() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['storage'], queryFn: () => api<StorageData>('/storage') });
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [sort, setSort] = useState<Sort>('size');
+
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ['storage'] }); void qc.invalidateQueries({ queryKey: ['storage-summary'] }); void qc.invalidateQueries({ queryKey: ['recordings'] }); void qc.invalidateQueries({ queryKey: ['dashboard'] }); };
+  const del = useMutation({
+    mutationFn: (ids: string[]) => api<{ deleted: number }>('/storage/recordings/delete', { body: { ids } }),
+    onSuccess: (r) => { toast(`${r.deleted} enregistrement(s) supprimé(s)`, 'ok'); setSelected(new Set()); refresh(); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+  const purge = useMutation({
+    mutationFn: (what: 'quizzes' | 'chats' | 'versions') => api('/storage/purge', { body: { what } }),
+    onSuccess: () => { toast('Espace libéré', 'ok'); refresh(); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+
+  const list = useMemo(() => {
+    const items = [...(q.data?.recordings ?? [])];
+    if (sort === 'recent') items.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+    if (sort === 'old') items.sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
+    return items;
+  }, [q.data, sort]);
+
+  const d = q.data;
+  const pct = d ? Math.min(100, (d.usedBytes / Math.max(1, d.quotaBytes)) * 100) : 0;
+  const selectedBytes = list.filter((r) => selected.has(r.id)).reduce((a, r) => a + r.totalBytes, 0);
+  const allSelected = list.length > 0 && list.every((r) => selected.has(r.id));
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const confirmDelete = (ids: string[], what: string) => { if (window.confirm(`Supprimer définitivement ${what} ? Cette action est irréversible.`)) del.mutate(ids); };
+  const confirmPurge = (w: 'quizzes' | 'chats' | 'versions', what: string) => { if (window.confirm(`${what} Cette action est irréversible.`)) purge.mutate(w); };
+
+  return (
+    <>
+      <PageHeader title="Stockage" sub="Espace utilisé par vos transcriptions, documents et révisions. L’audio n’est jamais conservé : il est supprimé après la transcription." />
+      {q.isLoading || !d ? <Skeleton className="h-40 w-full" /> : (
+        <>
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Utilisation du stockage">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-3xl font-semibold tabular-nums">{fmtBytes(d.usedBytes)}</p>
+                <p className="text-sm text-muted">utilisés sur {fmtBytes(d.quotaBytes)}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-xl font-semibold tabular-nums">{fmtBytes(d.remainingBytes)}</p>
+                <p className="text-sm text-muted">restants ({Math.round(100 - pct)} %)</p>
+              </div>
+            </div>
+            <div role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Stockage utilisé" className="mt-4 flex h-3 overflow-hidden rounded-full bg-sunken">
+              {PARTS.map((p) => {
+                const w = (d.breakdown[p.key] / Math.max(1, d.quotaBytes)) * 100;
+                return w > 0 ? <div key={p.key} className={p.color} style={{ width: `${w}%` }} title={`${p.label} : ${fmtBytes(d.breakdown[p.key])}`} /> : null;
+              })}
+            </div>
+            <ul className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+              {PARTS.map((p) => (
+                <li key={p.key} className="flex items-center gap-2"><span className={`size-2.5 rounded-sm ${p.color}`} aria-hidden /><span className="text-muted">{p.label}</span><span className="ml-auto tabular-nums">{fmtBytes(d.breakdown[p.key])}</span></li>
+              ))}
+            </ul>
+            {pct >= 80 && <p role="status" className={`mt-4 rounded-lg border p-3 text-sm ${pct >= 95 ? 'border-danger/40 bg-danger/5 text-danger' : 'border-warn/40 bg-warn/5 text-warn'}`}>{pct >= 100 ? 'Stockage plein : vous ne pouvez plus créer d’enregistrement tant que vous n’avez pas libéré de la place.' : 'Le stockage se remplit. Supprimez des enregistrements ou videz des éléments ci-dessous.'}</p>}
+          </section>
+
+          <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Libérer de l’espace">
+            <h2 className="text-sm font-semibold">Libérer de l’espace sans supprimer d’enregistrement</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('versions', 'Supprimer l’historique des anciennes versions de vos documents (la version actuelle est conservée) ?')}>Supprimer l’historique des versions</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('quizzes', `Supprimer tous vos quiz et résultats (${fmtBytes(d.breakdown.quizzes)}) ?`)} disabled={d.breakdown.quizzes === 0}>Vider les quiz ({fmtBytes(d.breakdown.quizzes)})</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('chats', `Supprimer toutes vos conversations de chat (${fmtBytes(d.breakdown.chats)}) ?`)} disabled={d.breakdown.chats === 0}>Vider les chats ({fmtBytes(d.breakdown.chats)})</Button>
+            </div>
+          </section>
+
+          <section className="mt-6" aria-label="Enregistrements">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold">Enregistrements ({list.length})</h2>
+              <div className="flex items-center gap-2">
+                <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Trier" className="w-44">
+                  <option value="size">Plus volumineux d’abord</option><option value="recent">Plus récents d’abord</option><option value="old">Plus anciens d’abord</option>
+                </Select>
+                <Button size="sm" variant="primary" disabled={selected.size === 0} loading={del.isPending} onClick={() => confirmDelete([...selected], `${selected.size} enregistrement(s) (${fmtBytes(selectedBytes)})`)}>
+                  <Trash2 className="size-4" />Supprimer{selected.size ? ` (${selected.size})` : ''}
+                </Button>
+              </div>
+            </div>
+            {list.length === 0 ? (
+              <EmptyState icon={<HardDrive />} title="Aucun enregistrement">Vos enregistrements apparaîtront ici avec l’espace qu’ils occupent.</EmptyState>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+                <table className="w-full min-w-[40rem] text-sm">
+                  <thead><tr className="border-b border-line text-left text-xs text-muted">
+                    <th className="w-10 px-4 py-2"><input type="checkbox" aria-label="Tout sélectionner" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(list.map((r) => r.id)))} /></th>
+                    <th className="px-2 py-2 font-medium">Titre</th><th className="px-2 font-medium">Date</th><th className="px-2 font-medium">Durée</th><th className="px-2 font-medium">Contenu</th><th className="px-4 text-right font-medium">Taille</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-line">
+                    {list.map((r) => (
+                      <tr key={r.id} className={selected.has(r.id) ? 'bg-accent-soft/40' : ''}>
+                        <td className="px-4 py-2.5"><input type="checkbox" aria-label={`Sélectionner ${r.title}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>
+                        <td className="max-w-[22rem] px-2"><Link to={`/recordings/${r.id}`} className="block truncate font-medium hover:underline">{r.title}</Link>{r.folderName && <span className="text-xs text-muted">{r.folderName}</span>}</td>
+                        <td className="whitespace-nowrap px-2 text-muted">{fmtDate(r.createdAt)}</td>
+                        <td className="px-2 text-muted">{r.durationSec ? fmtDuration(r.durationSec) : '—'}</td>
+                        <td className="px-2 text-xs text-muted">{fmtBytes(r.transcriptBytes)} transcr.{r.documentBytes > 0 && <> · {fmtBytes(r.documentBytes)} docs</>}{r.flashcardBytes > 0 && <> · {fmtBytes(r.flashcardBytes)} cartes</>}{r.status !== 'COMPLETED' && <span className="ml-2"><Badge tone={r.status === 'FAILED' ? 'danger' : 'neutral'}>{r.status === 'FAILED' ? 'Échec' : 'En cours'}</Badge></span>}</td>
+                        <td className="px-4 text-right tabular-nums">{fmtBytes(r.totalBytes)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="mt-2 text-xs text-muted">Les tailles correspondent au contenu texte stocké (hors index internes de la base). Supprimer un enregistrement efface aussi sa transcription, ses documents, ses flashcards et ses exports.</p>
+          </section>
+        </>
+      )}
+    </>
+  );
+}

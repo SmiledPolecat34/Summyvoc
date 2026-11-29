@@ -1,5 +1,5 @@
 export interface User { id: string; name: string; email: string; role: 'ADMIN' | 'USER'; mustChangePassword: boolean; preferences?: Record<string, unknown> }
-export interface Quota { limits: { dailyAudioMinutes: number; dailyLlmRequests: number }; used: { audioMinutes: number; llmRequests: number } }
+export interface Quota { limits: { dailyAudioMinutes: number; dailyLlmRequests: number; storageMb: number }; used: { audioMinutes: number; llmRequests: number } }
 export interface Me { user: User; quota: Quota }
 
 export type RecStatus = 'DRAFT' | 'RECORDING' | 'UPLOADED' | 'PROCESSING' | 'QUOTA_WAIT' | 'COMPLETED' | 'FAILED';

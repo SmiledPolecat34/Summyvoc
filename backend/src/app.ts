@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import express, { type ErrorRequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -22,6 +23,7 @@ import { integrationsRouter } from './modules/integrations/notion.js';
 import { quizzesRouter } from './modules/quizzes/quizzes.js';
 import { dashboardRouter, foldersRouter, recordingsRouter } from './modules/recordings/recordings.js';
 import { searchRouter } from './modules/search/search.js';
+import { storageRouter } from './modules/storage/storage.js';
 import { openApiSpec } from './openapi.js';
 import './modules/transcription/handler.js'; // registers the TRANSCRIBE job handler
 
@@ -40,6 +42,8 @@ export function createApp() {
     }
   });
 
+  // gzip/brotli-less deflate for JSON and the compiled frontend (SSE chat streams opt out via Cache-Control: no-transform).
+  app.use(compression({ threshold: 1024 }));
   app.use(cookieParser());
   app.use('/api', loadUser);
   // Swagger UI needs inline scripts: relaxed CSP on this path only, behind authentication.
@@ -76,6 +80,7 @@ export function createApp() {
   app.use('/api/recordings', recordingsRouter);
   app.use('/api/folders', foldersRouter);
   app.use('/api/dashboard', dashboardRouter);
+  app.use('/api/storage', storageRouter);
   app.use('/api', aiRouter, jobsRouter, documentsRouter, quizzesRouter, chatRouter, searchRouter, exportsRouter, integrationsRouter);
   app.use('/api', (_req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route inconnue' } }));
 

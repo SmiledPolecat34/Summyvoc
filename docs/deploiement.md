@@ -62,6 +62,7 @@ Coût visé : **0 €/mois**. Les limites ci-dessous ont été relevées le 28/1
 | `MAX_UPLOAD_SIZE_MB` | non | défaut 200 (100 dans `render.yaml`) |
 | `MAX_CONCURRENT_JOBS` | non | défaut 2 (1 dans `render.yaml`) |
 | `DEFAULT_DAILY_AUDIO_MINUTES`, `DEFAULT_DAILY_LLM_REQUESTS` | non | Limites par utilisateur (modifiables par l’admin) |
+| `DEFAULT_STORAGE_MB` | non | Stockage par utilisateur en Mo (défaut 100, modifiable par l’admin). Neon gratuit = 512 Mo au total |
 | `GROQ_BASE_URL` | non | **Tests uniquement** |
 | `FFMPEG_PATH`, `TMP_DIR` | non | Définis par le Dockerfile |
 

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, CircleHelp, FileText, FolderClosed, GraduationCap, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
+import { Activity, BookOpen, CircleHelp, FileText, FolderClosed, GraduationCap, HardDrive, Home, LogOut, Menu, MessageSquare, Mic, Monitor, Moon, Plug, Search, Settings, ShieldCheck, Star, Sun, Upload, X } from 'lucide-react';
 import { useAuth, useHotkey, useTheme } from '../hooks/core';
 import { CommandPalette } from '../features/search/CommandPalette';
 import { Tour, TUTORIAL_EVENT } from '../features/help/Tour';
 import { hasConsented } from '../features/legal/consent';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { fmtBytes, type StorageSummary } from '../features/storage/storage';
 
 const cx = (...a: (string | false)[]) => a.filter(Boolean).join(' ');
 
@@ -23,6 +25,7 @@ const NAV = [
   { group: 'Organisation' },
   { to: '/favorites', label: 'Favoris', icon: Star },
   { to: '/folders', label: 'Dossiers', icon: FolderClosed },
+  { to: '/storage', label: 'Stockage', icon: HardDrive },
   { to: '/integrations', label: 'Intégrations', icon: Plug },
   { to: '/help', label: 'Aide et FAQ', icon: CircleHelp },
   { to: '/settings', label: 'Paramètres', icon: Settings },
@@ -37,6 +40,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const loc = useLocation();
   useHotkey('ctrl+k', () => setPalette(true));
   const quota = me?.quota;
+  const storage = useQuery({ queryKey: ['storage-summary'], queryFn: () => api<StorageSummary>('/storage/summary'), staleTime: 60_000, enabled: Boolean(me) });
   const prefs = me?.user.preferences as { tutorialDone?: boolean } | undefined;
   // First visit (after consent): show the tutorial once. It can be reopened from Help at any time.
   const [tutorial, setTutorial] = useState(() => Boolean(me) && hasConsented(me?.user.preferences) && !me?.user.mustChangePassword && !prefs?.tutorialDone);
@@ -88,6 +92,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <div className="h-1 rounded-full bg-sunken"><div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (quota.used.audioMinutes / Math.max(1, quota.limits.dailyAudioMinutes)) * 100)}%` }} /></div>
             <div className="mb-1 mt-2 flex justify-between"><span>Requêtes IA</span><span>{quota.used.llmRequests} / {quota.limits.dailyLlmRequests}</span></div>
             <div className="h-1 rounded-full bg-sunken"><div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (quota.used.llmRequests / Math.max(1, quota.limits.dailyLlmRequests)) * 100)}%` }} /></div>
+            {storage.data && (<>
+              <div className="mb-1 mt-2 flex justify-between"><span>Stockage</span><span>{fmtBytes(storage.data.usedBytes)} / {fmtBytes(storage.data.quotaBytes)}</span></div>
+              <div className="h-1 rounded-full bg-sunken"><div className={`h-full rounded-full ${storage.data.usedBytes / Math.max(1, storage.data.quotaBytes) >= 0.9 ? 'bg-danger' : 'bg-accent'}`} style={{ width: `${Math.min(100, (storage.data.usedBytes / Math.max(1, storage.data.quotaBytes)) * 100)}%` }} /></div>
+            </>)}
           </div>
         )}
         <div className="flex items-center gap-2 border-t border-line p-3">
