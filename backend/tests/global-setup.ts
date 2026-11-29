@@ -3,12 +3,13 @@ import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
 
-const PORT = 54331;
-const dir = resolve(process.cwd(), '.pg-test', 'data');
+const PORT = Number(process.env.TEST_PG_PORT ?? 54331);
+const ROOT = resolve(process.cwd(), process.env.TEST_PG_DIR ?? '.pg-test');
+const dir = resolve(ROOT, 'data');
 let pg: EmbeddedPostgres | undefined;
 
 export async function setup() {
-  rmSync(resolve(process.cwd(), '.pg-test'), { recursive: true, force: true });
+  rmSync(ROOT, { recursive: true, force: true });
   pg = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: 'postgres', port: PORT, persistent: false, initdbFlags: ['--encoding=UTF8', '--locale=C'], onLog: () => undefined, onError: () => undefined });
   await pg.initialise();
   await pg.start();
