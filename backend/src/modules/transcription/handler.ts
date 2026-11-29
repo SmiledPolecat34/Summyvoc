@@ -1,7 +1,7 @@
-import { existsSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { normalizeForSearch } from '@summyvoc/shared';
 import { env } from '../../config/env.js';
 import { assertQuota, logger, prisma } from '../../shared/core.js';
@@ -11,7 +11,25 @@ import { extractPdf, NoTextError, saveDocumentPassages, TooLargeError } from './
 import { transcribeFile } from './groq.js';
 import { buildPrompt } from './quality.js';
 
-const ROOT = join(env.TMP_DIR ?? tmpdir(), 'summyvoc');
+/**
+ * Dossier de travail temporaire : TMP_DIR s'il est utilisable (chemin résolu, créable et inscriptible), sinon le dossier
+ * temporaire du système. Un TMP_DIR relatif ou interdit d'écriture (ex. `.tmp` copié d'un .env local) ne doit jamais
+ * faire échouer les envois : on retombe sur /tmp.
+ */
+export function pickTmpRoot(tmpDir: string | undefined): string {
+  const bases = [tmpDir ? resolve(tmpDir) : undefined, tmpdir()].filter((b): b is string => Boolean(b));
+  for (const [i, base] of bases.entries()) {
+    const dir = join(base, 'summyvoc');
+    try {
+      mkdirSync(dir, { recursive: true });
+      accessSync(dir, constants.W_OK);
+      if (tmpDir && i > 0) logger.warn({ tmpDir }, 'TMP_DIR inutilisable : repli sur le dossier temporaire du système');
+      return dir;
+    } catch { /* base suivante */ }
+  }
+  return join(tmpdir(), 'summyvoc');
+}
+const ROOT = pickTmpRoot(env.TMP_DIR);
 
 /** Per-recording scratch directory. Ephemeral by design (Render free has no persistent disk). */
 export const recordingDir = (recordingId: string) => join(ROOT, recordingId.replace(/[^a-zA-Z0-9_-]/g, ''));
