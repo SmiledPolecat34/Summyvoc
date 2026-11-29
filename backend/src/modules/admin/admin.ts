@@ -1,11 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { createUserSchema, passwordSchema, userLimitsSchema } from '@summyvoc/shared';
-import { conflict, forbidden, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
+import type { Request } from 'express';
+import { conflict, forbidden, h, logger, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { hashPassword, requireAdmin, requireAuth } from '../auth/auth.js';
 import { deliverReport } from '../reports/reports.js';
 
 export const adminRouter = Router();
+/** Journal d'audit : qui (administrateur) a fait quoi sur quel compte. Jamais de mot de passe ni de contenu. */
+const audit = (req: Request, action: string, target?: string) => logger.info({ admin: req.user!.id, action, target }, 'admin action');
 adminRouter.use(requireAuth, requireAdmin);
 
 const userSelect = {
@@ -33,6 +36,7 @@ adminRouter.post(
       data: { name: d.name, email: d.email, role: d.role, passwordHash: await hashPassword(d.password), mustChangePassword: true },
       select: userSelect,
     });
+    audit(req, 'user.create', u.id);
     res.status(201).json({ user: u });
   }),
 );
@@ -60,6 +64,7 @@ adminRouter.patch(
     await guardLastAdmin(id, target.role === 'ADMIN' && (d.active === false || d.role === 'USER'));
     const u = await prisma.user.update({ where: { id }, data: d, select: userSelect });
     if (d.active === false) await prisma.session.deleteMany({ where: { userId: id } });
+    audit(req, 'user.update', id);
     res.json({ user: u });
   }),
 );
@@ -72,6 +77,7 @@ adminRouter.post(
     if (!(await prisma.user.findUnique({ where: { id } }))) throw notFound();
     await prisma.user.update({ where: { id }, data: { passwordHash: await hashPassword(password), mustChangePassword: true, failedLogins: 0, lockedUntil: null } });
     await prisma.session.deleteMany({ where: { userId: id } });
+    audit(req, 'user.reset-password', id);
     res.status(204).end();
   }),
 );
@@ -85,6 +91,7 @@ adminRouter.delete(
     if (id === req.user!.id) throw forbidden('Vous ne pouvez pas supprimer votre propre compte ici');
     await guardLastAdmin(id, target.role === 'ADMIN');
     await prisma.user.delete({ where: { id } }); // cascades to every owned row
+    audit(req, 'user.delete', id);
     res.status(204).end();
   }),
 );

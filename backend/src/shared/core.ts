@@ -40,9 +40,33 @@ export const h =
     Promise.resolve(fn(req, res, next)).catch(next);
   };
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_DEPTH = 12;
+const MAX_NODES = 20_000;
+
+/**
+ * Nettoie une entrée utilisateur (JSON, query, champs multipart) :
+ *  - retire le caractère NUL (PostgreSQL le refuse : erreur 500 sinon) ;
+ *  - supprime les clés de pollution de prototype (__proto__, constructor, prototype) ;
+ *  - refuse les structures trop profondes ou trop grosses (déni de service).
+ */
+export function sanitizeValue(value: unknown, depth = 0, budget = { n: MAX_NODES }): unknown {
+  if (--budget.n < 0) throw badRequest('Données trop volumineuses');
+  if (typeof value === 'string') return value.includes('\u0000') ? value.replaceAll('\u0000', '') : value;
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= MAX_DEPTH) throw badRequest('Données trop imbriquées');
+  if (Array.isArray(value)) return value.map((v) => sanitizeValue(v, depth + 1, budget));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
+    out[k] = sanitizeValue(v, depth + 1, budget);
+  }
+  return out;
+}
+
 export function parse<T>(schema: ZodType<T>, data: unknown): T {
   try {
-    return schema.parse(data);
+    return schema.parse(sanitizeValue(data));
   } catch (e) {
     if (e instanceof ZodError) {
       throw badRequest('Données invalides', e.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));

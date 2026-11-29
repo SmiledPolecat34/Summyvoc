@@ -50,11 +50,14 @@ export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectEleme
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <label className="block space-y-1.5">
-      <span className="text-[13px] font-medium">{label}</span>
-      {children}
+    <div className="space-y-1.5">
+      {/* L'aide reste HORS du label : sinon elle ferait partie du nom accessible du champ (lu en entier par un lecteur d'écran). */}
+      <label className="block space-y-1.5">
+        <span className="text-[13px] font-medium">{label}</span>
+        {children}
+      </label>
       {hint && <span className="block text-xs text-muted">{hint}</span>}
-    </label>
+    </div>
   );
 }
 
@@ -108,9 +111,11 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
   );
 }
 
+// overflow-x-auto force aussi un défilement vertical en CSS : on le coupe (overflow-y-hidden), on garde 1 px de marge (pb-px) pour le
+// soulignement de l'onglet actif, et on masque la barre (le défilement reste possible au doigt / trackpad).
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: ReactNode }[]; value: T; onChange: (t: T) => void }) {
   return (
-    <div role="tablist" className="-mx-1 flex gap-0.5 overflow-x-auto border-b border-line px-1">
+    <div role="tablist" className="-mx-1 flex gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line px-1 pb-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {tabs.map((t) => (
         <button
           key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
@@ -130,7 +135,7 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
   // onClose est souvent une fonction inline (nouvelle à chaque rendu) : on la garde dans une ref
   // pour que l'effet ne se relance pas à chaque frappe (sinon le focus est volé au champ en cours).
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  useEffect(() => { onCloseRef.current = onClose; }); // mis à jour après chaque rendu (pas pendant) : toujours la dernière fonction
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;

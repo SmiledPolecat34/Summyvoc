@@ -36,6 +36,10 @@ const schema = z.object({
   NOTION_CLIENT_ID: z.string().optional(),
   NOTION_CLIENT_SECRET: z.string().optional(),
   NOTION_REDIRECT_URI: z.string().optional(),
+  /** Anti brute force (fenêtre de 15 min, échecs seulement) : par adresse IP, par adresse e-mail visée, par utilisateur connecté (actions sensibles). */
+  RATE_LOGIN_IP: z.coerce.number().int().min(1).default(30),
+  RATE_LOGIN_EMAIL: z.coerce.number().int().min(1).default(5),
+  RATE_SENSITIVE: z.coerce.number().int().min(1).default(8),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(2000).default(200),
   MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(8).default(2),
   DEFAULT_DAILY_AUDIO_MINUTES: z.coerce.number().int().default(120),

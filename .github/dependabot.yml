@@ -1,0 +1,22 @@
+version: 2
+updates:
+  # Dépendances npm (monorepo : une seule racine) : mises à jour groupées chaque semaine, sécurité immédiate.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  # Image Docker de base (node, debian).
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  # Actions GitHub utilisées par les workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

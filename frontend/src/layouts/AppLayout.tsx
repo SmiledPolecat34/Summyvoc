@@ -67,7 +67,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2">Aller au contenu</a>
       {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setOpen(false)} />}
       <aside className={cx('fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-transform lg:static lg:translate-x-0', open ? 'translate-x-0' : '-translate-x-full')}>
@@ -115,7 +115,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <span className="font-semibold">Summyvoc</span>
           <button onClick={() => setPalette(true)} aria-label="Rechercher" className="ml-auto rounded-md p-1.5 hover:bg-sunken"><Search className="size-5" /></button>
         </header>
-        <main id="main" key={loc.pathname} className="flex-1 overflow-y-auto">
+        {/* relative : les éléments en position absolue (cases « sr-only » des quiz, etc.) restent contenus et rognés par cette zone au lieu d'agrandir la page et d'ajouter une 2e barre de défilement */}
+        <main id="main" key={loc.pathname} className="relative flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8">{children}</div>
         </main>
       </div>

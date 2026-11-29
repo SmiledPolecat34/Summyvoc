@@ -11,6 +11,8 @@ const db = `postgresql://postgres:postgres@localhost:${E2E.dbPort}/summyvoc`;
 export default defineConfig({
   testDir: 'tests/e2e',
   workers: 1,
+  retries: process.env.CI ? 1 : 0,
+  forbidOnly: Boolean(process.env.CI),
   fullyParallel: false,
   timeout: 90_000,
   expect: { timeout: 20_000 },

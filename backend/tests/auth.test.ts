@@ -103,18 +103,18 @@ describe('administration', () => {
   it('crée, désactive, réinitialise et supprime des comptes', async () => {
     await makeUser('admin@test.io', 'ADMIN');
     const admin = await login('admin@test.io');
-    const created = await post(admin, '/api/admin/users', { name: 'Bob', email: 'bob@test.io', password: 'Bob-Password-123' });
+    const created = await post(admin, '/api/admin/users', { name: 'Bob', email: 'bob@test.io', password: 'Bob-Secret-Phrase-123' });
     expect(created.status).toBe(201);
     expect(created.body.user.mustChangePassword).toBe(true);
     const id = created.body.user.id as string;
-    expect((await post(admin, '/api/admin/users', { name: 'Bob', email: 'bob@test.io', password: 'Bob-Password-123' })).status).toBe(409);
+    expect((await post(admin, '/api/admin/users', { name: 'Bob', email: 'bob@test.io', password: 'Bob-Secret-Phrase-123' })).status).toBe(409);
 
-    const bob = await request(app).post('/api/auth/login').set(H).send({ email: 'bob@test.io', password: 'Bob-Password-123' });
+    const bob = await request(app).post('/api/auth/login').set(H).send({ email: 'bob@test.io', password: 'Bob-Secret-Phrase-123' });
     expect(bob.status).toBe(200);
 
     expect((await patch(admin, `/api/admin/users/${id}`, { active: false })).status).toBe(200);
     expect(await prisma.session.count({ where: { userId: id } })).toBe(0);
-    expect((await request(app).post('/api/auth/login').set(H).send({ email: 'bob@test.io', password: 'Bob-Password-123' })).status).toBe(401);
+    expect((await request(app).post('/api/auth/login').set(H).send({ email: 'bob@test.io', password: 'Bob-Secret-Phrase-123' })).status).toBe(401);
 
     expect((await post(admin, `/api/admin/users/${id}/reset-password`, { password: 'Autre-Mot-De-Passe-9' })).status).toBe(204);
     expect((await patch(admin, `/api/admin/users/${id}`, { active: true, limits: { dailyLlmRequests: 5 } })).status).toBe(200);

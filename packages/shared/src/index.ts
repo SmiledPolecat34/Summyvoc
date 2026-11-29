@@ -21,12 +21,22 @@ export const STUDY_LEVELS = ['concise', 'intermediate', 'in-depth'] as const;
 export const QUESTION_TYPES = ['mcq_single', 'mcq_multi', 'true_false', 'open', 'cloze'] as const;
 export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
 
+/** Suites évidentes (clavier, séquences, mots courants) : refusées même si la complexité est respectée. */
+const PREDICTABLE = ['qwerty', 'azerty', 'qwertz', '123456', '654321', 'abcdef', 'password', 'motdepasse', 'azertyuiop', '000000', '111111', 'aaaaaa'];
+export const isPredictablePassword = (v: string) => {
+  const s = v.toLowerCase();
+  return PREDICTABLE.some((p) => s.includes(p)) || /(.)\1{5,}/.test(s);
+};
+
 export const passwordSchema = z
   .string()
   .min(12, 'Au moins 12 caractères')
   .max(200)
   .refine((v) => /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v), {
     message: 'Doit contenir majuscule, minuscule et chiffre',
+  })
+  .refine((v) => !isPredictablePassword(v), {
+    message: 'Mot de passe trop prévisible (évitez « qwerty », « azerty », « 123456 », « password », les répétitions…)',
   });
 
 export const REPORT_TYPES = ['BUG', 'TRANSCRIPTION', 'SUGGESTION', 'ACCOUNT', 'PRIVACY', 'OTHER'] as const;
@@ -45,7 +55,7 @@ export const createReportSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().email().max(200).transform((v) => v.trim().toLowerCase()),
+  email: z.string().max(300).transform((v) => v.trim().toLowerCase()).pipe(z.string().email().max(200)), // nettoyé AVANT validation : « Alice@Test.io » avec espaces est accepté
   password: z.string().min(1).max(200),
 });
 
@@ -56,7 +66,7 @@ export const changePasswordSchema = z.object({
 
 export const createUserSchema = z.object({
   name: z.string().min(1).max(100),
-  email: z.string().email().max(200).transform((v) => v.trim().toLowerCase()),
+  email: z.string().max(300).transform((v) => v.trim().toLowerCase()).pipe(z.string().email().max(200)), // nettoyé AVANT validation : « Alice@Test.io » avec espaces est accepté
   password: passwordSchema,
   role: z.enum(ROLES).default('USER'),
 });

@@ -35,6 +35,22 @@ Coût visé : **0 €/mois**. Les limites ci-dessous ont été relevées le 28/1
 5. `APP_URL` doit être l’URL publique exacte (HTTPS) : elle sert au contrôle d’origine (CSRF) et aux redirections OAuth.
 6. Premier administrateur : au premier démarrage, si aucun administrateur n’existe, il est créé depuis `ADMIN_EMAIL`/`ADMIN_PASSWORD` (12 caractères minimum). Connectez-vous, **changez le mot de passe**, puis supprimez `ADMIN_PASSWORD` des variables Render. Créez ensuite les autres comptes dans *Administration* ; chacun devra changer son mot de passe temporaire.
 
+### Déploiement continu (CD) : seulement quand tout est au vert
+
+Le pipeline `.github/workflows/ci.yml` vérifie à chaque push et pull request : lint, types, build, tests backend et frontend (avec couverture),
+tests de bout en bout dans un vrai navigateur, build **et démarrage réel** de l'image Docker (migrations + `/health`), audit des dépendances.
+Deux façons de ne déployer que du code vérifié (choisir **une seule**) :
+
+1. **Recommandé, sans configuration GitHub** : dans Render → votre service → *Settings* → *Build & Deploy* → **Auto-Deploy : « After CI checks pass »**.
+   Render attend que les vérifications GitHub de la branche `main` soient vertes avant de déployer (`autoDeployTrigger: checksPass` dans `render.yaml`).
+2. **Déclenchement par le pipeline** : Render → *Settings* → *Deploy Hook* (copier l'URL) ; GitHub → *Settings* → *Secrets and variables* → *Actions* :
+   secret `RENDER_DEPLOY_HOOK` (l'URL du hook), variables `RENDER_DEPLOY_VIA_HOOK=true` et `APP_URL=https://<votre-app>.onrender.com`.
+   Dans Render, mettre alors *Auto-Deploy* sur **Off**. Le job `deploy` déclenche le hook, puis attend que `/health` renvoie le **commit déployé** :
+   le pipeline échoue si la nouvelle version n'est pas en ligne au bout de 10 minutes.
+
+Protégez aussi la branche `main` (GitHub → *Settings* → *Branches* → règle : « Require status checks to pass » avec `Lint, types, build, tests`,
+`Tests de bout en bout (navigateur)` et `Image Docker (build + démarrage réel)`).
+
 ### Limites de Render Free à connaître
 
 - Mise en veille après 15 min sans trafic ; réveil jusqu’à ~1 min.

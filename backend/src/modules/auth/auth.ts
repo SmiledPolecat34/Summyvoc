@@ -1,15 +1,16 @@
 import argon2 from 'argon2';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod';
 import { CONSENT_VERSION, changePasswordSchema, loginSchema, type Role } from '@summyvoc/shared';
 import { env, isProd } from '../../config/env.js';
 import {
-  badPassword, badRequest, forbidden, h, hashToken, logger, newToken, parse, prisma, resolveLimits, tooMany, unauthorized, usageToday,
+  HttpError, badPassword, badRequest, forbidden, h, hashToken, logger, newToken, parse, prisma, resolveLimits, unauthorized, usageToday,
 } from '../../shared/core.js';
 
 export const COOKIE = 'sv_session';
 const SESSION_DAYS = 7;
+const MAX_SESSIONS = 10; // appareils connectés en même temps : les plus anciennes sessions sont fermées
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 15;
 
@@ -45,6 +46,9 @@ async function createSession(res: Response, userId: string, userAgent?: string) 
     data: { id: hashToken(token), userId, userAgent: userAgent?.slice(0, 200), expiresAt: new Date(Date.now() + SESSION_DAYS * 864e5) },
   });
   res.cookie(COOKIE, token, cookieOpts());
+  // Borne le nombre de sessions par compte (un attaquant ou un bug ne peut pas remplir la table).
+  const stale = await prisma.session.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, skip: MAX_SESSIONS, select: { id: true } });
+  if (stale.length) await prisma.session.deleteMany({ where: { id: { in: stale.map((s) => s.id) } } });
 }
 
 /** Loads the user from the session cookie (if any). Never throws for anonymous requests. */
@@ -83,6 +87,7 @@ export const csrfGuard = (req: Request, _res: Response, next: NextFunction) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   if (req.path.startsWith('/integrations/notion/callback')) return next();
   if (req.headers['x-requested-with'] !== 'summyvoc') return next(forbidden('En-tête CSRF manquant'));
+  if (req.headers['sec-fetch-site'] === 'cross-site') return next(forbidden('Requête inter-sites refusée')); // défense en profondeur (navigateurs récents)
   const origin = req.headers.origin;
   if (origin) {
     const allowed = new URL(env.APP_URL).origin;
@@ -92,19 +97,35 @@ export const csrfGuard = (req: Request, _res: Response, next: NextFunction) => {
   next();
 };
 
-const loginLimiter = rateLimit({
+/** Message unique pour tout blocage : ne révèle ni l'existence du compte ni la cause (limite IP, e-mail ou verrouillage). */
+const TOO_MANY_MSG = 'Trop de tentatives. Réessayez dans quelques minutes.';
+const limiterBase = {
   windowMs: 15 * 60 * 1000,
-  limit: env.NODE_ENV === 'test' ? 1000 : 30,
-  standardHeaders: 'draft-7',
+  standardHeaders: 'draft-7' as const,
   legacyHeaders: false,
-  message: { error: { code: 'RATE_LIMITED', message: 'Trop de tentatives, réessayez plus tard.' } },
+  skipSuccessfulRequests: true, // seuls les ÉCHECS comptent : un utilisateur légitime n'est jamais bloqué par ses connexions réussies
+  handler: (_req: Request, res: Response) => void res.status(429).json({ error: { code: 'TOO_MANY_ATTEMPTS', message: TOO_MANY_MSG } }),
+};
+const ipKey = (req: Request) => ipKeyGenerator(req.ip ?? '');
+const loginIpLimiter = rateLimit({ ...limiterBase, limit: env.RATE_LOGIN_IP, keyGenerator: ipKey });
+/** Par adresse e-mail visée (qu'elle existe ou non, depuis n'importe quelle IP) : bloque les attaques distribuées sur un compte. */
+const loginEmailLimiter = rateLimit({
+  ...limiterBase,
+  limit: env.RATE_LOGIN_EMAIL,
+  keyGenerator: (req) => {
+    const e = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 200) : '';
+    return e ? `email:${e}` : `ip:${ipKey(req)}`;
+  },
 });
+/** Actions qui demandent le mot de passe (changement, effacement, suppression du compte) : limite par utilisateur connecté. */
+export const sensitiveLimiter = rateLimit({ ...limiterBase, limit: env.RATE_SENSITIVE, keyGenerator: (req) => req.user?.id ?? ipKey(req) });
 
 export const authRouter = Router();
 
 authRouter.post(
   '/login',
-  loginLimiter,
+  loginIpLimiter,
+  loginEmailLimiter,
   h(async (req, res) => {
     const { email, password } = parse(loginSchema, req.body);
     const user = await prisma.user.findUnique({ where: { email } });
@@ -112,7 +133,8 @@ authRouter.post(
 
     if (user?.lockedUntil && user.lockedUntil > new Date()) {
       await argon2.verify(await dummyHash, password).catch(() => false);
-      throw tooMany('Compte temporairement verrouillé après trop d’échecs. Réessayez plus tard.');
+      res.setHeader('Retry-After', String(LOCK_MINUTES * 60));
+      throw new HttpError(429, TOO_MANY_MSG, 'TOO_MANY_ATTEMPTS'); // même réponse qu'un blocage par limite : ne révèle pas que le compte existe
     }
     // Always run one verification so response time does not reveal whether the email exists.
     const verified = await argon2.verify(user?.passwordHash ?? (await dummyHash), password).catch(() => false);
@@ -145,6 +167,17 @@ authRouter.post(
   }),
 );
 
+/** « Se déconnecter partout » : ferme toutes les sessions du compte, y compris celle-ci. */
+authRouter.post(
+  '/logout-all',
+  requireAuth,
+  h(async (req, res) => {
+    await prisma.session.deleteMany({ where: { userId: req.user!.id } });
+    res.clearCookie(COOKIE, { ...cookieOpts(), maxAge: undefined });
+    res.status(204).end();
+  }),
+);
+
 authRouter.get(
   '/me',
   requireAuth,
@@ -161,6 +194,7 @@ authRouter.get(
 authRouter.post(
   '/change-password',
   requireAuth,
+  sensitiveLimiter,
   h(async (req, res) => {
     const { currentPassword, newPassword } = parse(changePasswordSchema, req.body);
     const u = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
@@ -184,6 +218,7 @@ async function assertPassword(userId: string, password: string) {
 authRouter.post(
   '/me/purge-data',
   requireAuth,
+  sensitiveLimiter,
   h(async (req, res) => {
     const { password } = parse(confirmSchema, req.body);
     await assertPassword(req.user!.id, password);
@@ -205,6 +240,7 @@ authRouter.post(
 authRouter.delete(
   '/me',
   requireAuth,
+  sensitiveLimiter,
   h(async (req, res) => {
     const { password } = parse(confirmSchema, req.body);
     await assertPassword(req.user!.id, password);
