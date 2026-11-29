@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { ProcessingJob } from '@prisma/client';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { notionConfigSchema } from '@summyvoc/shared';
+import { normalizeForSearch, notionConfigSchema } from '@summyvoc/shared';
 import { env, isProd } from '../../config/env.js';
 import { badRequest, conflict, decrypt, encrypt, forbidden, h, HttpError, logger, notFound, parse, prisma, safeEqual, sha256 } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
@@ -10,6 +10,8 @@ import { buildMarkdown, toBlocks } from '../exports/exports.js';
 import { completionListeners, enqueue, PermanentError, registerHandler } from '../jobs/queue.js';
 import { ownedRecording } from '../recordings/recordings.js';
 import { fetchWithRetry } from '../transcription/groq.js';
+import { chunkText, MAX_DOCUMENT_CHARS, saveDocumentPassages, toVirtualPages } from '../transcription/document.js';
+import { assertStorage } from '../storage/storage.js';
 
 const API = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28'; // stable, supports parent pages and classic databases
@@ -204,6 +206,65 @@ completionListeners.push(async (job) => {
   await enqueue({ userId: job.userId, type: 'NOTION_EXPORT', recordingId: job.recordingId, payload: { content: type === 'STUDY_SHEET' ? 'study' : 'summary' }, dedupKey: `auto:${type}` });
 });
 
+/* ------------------------------ import : Notion -> Summyvoc ------------------------------ */
+type NBlock = { id: string; type: string; has_children?: boolean } & Record<string, unknown>;
+const plainText = (rich: unknown) => (Array.isArray(rich) ? (rich as { plain_text?: string }[]).map((r) => r.plain_text ?? '').join('') : '');
+const MAX_NOTION_BLOCKS = 6000;
+const MAX_NOTION_DEPTH = 6;
+
+/** Texte lisible d'un bloc Notion (les médias sans texte donnent une chaîne vide). */
+export function blockToText(b: NBlock): string {
+  const data = (b[b.type] ?? {}) as Record<string, unknown>;
+  const text = plainText(data.rich_text);
+  switch (b.type) {
+    case 'bulleted_list_item':
+    case 'numbered_list_item': return text ? `• ${text}` : '';
+    case 'to_do': return text ? `${data.checked ? '[x]' : '[ ]'} ${text}` : '';
+    case 'equation': return String(data.expression ?? '');
+    case 'table_row': return Array.isArray(data.cells) ? (data.cells as unknown[]).map(plainText).join(' | ') : '';
+    case 'child_page': return data.title ? `Sous-page : ${String(data.title)}` : '';
+    case 'bookmark':
+    case 'link_preview': return String(data.url ?? '');
+    case 'paragraph': case 'heading_1': case 'heading_2': case 'heading_3': case 'quote': case 'callout': case 'toggle': case 'code': return text;
+    default: return '';
+  }
+}
+
+async function collectBlocks(token: string, blockId: string, depth: number, out: string[], budget: { left: number }): Promise<void> {
+  let cursor: string | undefined;
+  do {
+    const data = (await notion(token, 'GET', `/blocks/${blockId}/children?page_size=100${cursor ? `&start_cursor=${encodeURIComponent(cursor)}` : ''}`)) as { results: NBlock[]; has_more?: boolean; next_cursor?: string | null };
+    for (const b of data.results) {
+      if (--budget.left < 0) throw new PermanentError('Cette page Notion est trop volumineuse pour être importée.', 'TOO_LARGE');
+      const line = blockToText(b).trim();
+      if (line) out.push(line);
+      if (b.has_children && depth < MAX_NOTION_DEPTH && b.type !== 'child_page' && b.type !== 'child_database') await collectBlocks(token, b.id, depth + 1, out, budget);
+    }
+    cursor = data.has_more && data.next_cursor ? data.next_cursor : undefined;
+  } while (cursor);
+}
+
+registerHandler('NOTION_IMPORT', async (job: ProcessingJob, ctx) => {
+  const recordingId = job.recordingId;
+  if (!recordingId) throw new PermanentError('Enregistrement manquant');
+  const { pageId } = job.payload as unknown as { pageId: string };
+  const { token } = await getToken(job.userId);
+  await prisma.recording.update({ where: { id: recordingId }, data: { status: 'PROCESSING' } });
+  await ctx.progress(5, { step: 'Lecture de la page Notion' });
+  const page = (await notion(token, 'GET', `/pages/${pageId}`)) as { url?: string };
+  const lines: string[] = [];
+  await collectBlocks(token, pageId, 0, lines, { left: MAX_NOTION_BLOCKS });
+  await ctx.progress(60, { step: 'Préparation du texte' });
+  const text = lines.join('\n\n');
+  if (text.replace(/\s/g, '').length < 30) throw new PermanentError('Cette page Notion ne contient pas assez de texte (les images et fichiers ne sont pas importés).', 'NO_TEXT');
+  if (text.length > MAX_DOCUMENT_CHARS) throw new PermanentError('Cette page Notion contient trop de texte pour être importée.', 'TOO_LARGE');
+  const passages = toVirtualPages(chunkText(text));
+  await saveDocumentPassages(recordingId, passages);
+  const pages = passages.at(-1)?.page ?? 1;
+  await prisma.recording.update({ where: { id: recordingId }, data: { status: 'COMPLETED', durationSec: 0, metadata: { kind: 'document', origin: 'notion', pages, passages: passages.length, ...(page.url ? { notionUrl: page.url } : {}) } } });
+  return { segments: passages.length };
+});
+
 /* ------------------------------ routes ------------------------------ */
 export const integrationsRouter = Router();
 integrationsRouter.use(requireAuth);
@@ -283,6 +344,27 @@ integrationsRouter.get('/integrations/notion/destinations', h(async (req, res) =
       id: r.id, type: r.object === 'database' ? 'database' : 'page', url: r.url, title: pageTitle(r as SearchResult),
     })),
   });
+}));
+
+/** Pages que l'utilisateur a partagées avec Summyvoc dans Notion (les plus récemment modifiées d'abord). */
+integrationsRouter.get('/integrations/notion/pages', h(async (req, res) => {
+  const { token } = await getToken(req.user!.id).catch(() => { throw conflict('Notion non connecté', 'NOTION_NOT_CONNECTED'); });
+  const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
+  const data = (await notion(token, 'POST', '/search', { query: q, filter: { property: 'object', value: 'page' }, sort: { direction: 'descending', timestamp: 'last_edited_time' }, page_size: 30 })) as { results: (SearchResult & { last_edited_time?: string })[] };
+  res.json({ pages: data.results.filter((r) => r.object === 'page').map((r) => ({ id: r.id, title: pageTitle(r), url: r.url, lastEdited: r.last_edited_time ?? null })) });
+}));
+
+/** Importe une page Notion (texte, sous-blocs compris) comme source d'étude : compte rendu, fiches, quiz, chat... */
+integrationsRouter.post('/integrations/notion/import', h(async (req, res) => {
+  const { pageId, title } = parse(z.object({ pageId: z.string().regex(/^[0-9a-fA-F-]{32,40}$/, 'Identifiant de page invalide'), title: z.string().trim().max(200).optional() }), req.body);
+  await getToken(req.user!.id).catch(() => { throw conflict('Notion non connecté', 'NOTION_NOT_CONNECTED'); });
+  await assertStorage(req.user!.id);
+  const name = (title || 'Page Notion').slice(0, 200);
+  const rec = await prisma.recording.create({
+    data: { userId: req.user!.id, title: name, source: 'DOCUMENT', status: 'UPLOADED', searchText: normalizeForSearch(name), metadata: { origin: 'notion', kind: 'document' } },
+  });
+  const job = await enqueue({ userId: req.user!.id, type: 'NOTION_IMPORT', recordingId: rec.id, payload: { pageId } });
+  res.status(202).json({ recording: rec, job });
 }));
 
 integrationsRouter.put('/integrations/notion/config', h(async (req, res) => {

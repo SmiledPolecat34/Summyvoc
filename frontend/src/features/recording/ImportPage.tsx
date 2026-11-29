@@ -8,6 +8,7 @@ const ACCEPTED: readonly string[] = [...ACCEPTED_AUDIO_EXTENSIONS, ...ACCEPTED_D
 import { api } from '../../services/api';
 import { cancelUpload, uploadResumable, type UploadConfig } from './chunkedUpload';
 import { TranscriptionOptions, useTranscriptionOptions } from './TranscriptionOptions';
+import { NotionImportPanel } from '../integrations/NotionImportPanel';
 import type { Folder } from '../../services/types';
 import { errMsg } from '../../hooks/core';
 import { Button, Field, PageHeader, Progress, Select } from '../../components/ui';
@@ -109,6 +110,7 @@ export default function ImportPage() {
           </li>
         ))}
       </ul>
+      <NotionImportPanel className="mt-8" />
       <p className="mt-6 text-xs text-muted">Envoi par morceaux, repris automatiquement après une coupure de connexion. Le fichier est stocké temporairement sur le serveur le temps du traitement, envoyé en segments audio compressés à l’IA pour la transcription, puis supprimé.</p>
     </div>
   );

@@ -50,6 +50,7 @@ enum JobType {
   GENERATE_QUIZ
   GENERATE_FLASHCARDS
   NOTION_EXPORT
+  NOTION_IMPORT
 }
 
 enum JobStatus {

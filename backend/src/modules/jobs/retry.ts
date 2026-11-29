@@ -20,6 +20,9 @@ export async function retryFailedJob(userId: string, job: ProcessingJob): Promis
     kick();
     return created;
   }
+  if (job.type === 'NOTION_IMPORT' && job.recordingId) {
+    await prisma.recording.update({ where: { id: job.recordingId }, data: { status: 'UPLOADED', metadata: { origin: 'notion', kind: 'document' } } });
+  }
   const { dedupKey, ...rest } = payload;
   return enqueue({ userId, type: job.type, recordingId: job.recordingId ?? undefined, payload: rest as Prisma.InputJsonObject, dedupKey });
 }
