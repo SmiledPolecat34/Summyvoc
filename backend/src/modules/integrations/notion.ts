@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { ProcessingJob } from '@prisma/client';
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { notionConfigSchema } from '@summyvoc/shared';
 import { env, isProd } from '../../config/env.js';
@@ -15,7 +15,15 @@ const API = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28'; // stable, supports parent pages and classic databases
 const STATE_COOKIE = 'sv_notion_state';
 
-export const notionConfigured = () => Boolean(env.NOTION_CLIENT_ID && env.NOTION_CLIENT_SECRET && env.NOTION_REDIRECT_URI);
+export const notionConfigured = () => Boolean(env.NOTION_CLIENT_ID && env.NOTION_CLIENT_SECRET);
+
+/**
+ * Adresse par laquelle l'utilisateur accède à l'app, déduite de la requête : localhost:5173 en dev, l'URL Render en prod.
+ * (Le proxy est de confiance : `trust proxy` donne le bon protocole derrière Render.) Aucune URL à configurer à la main.
+ */
+const originOf = (req: Request) => `${req.protocol}://${req.get('host')}`;
+/** URI de retour OAuth : celle de l'adresse courante, sauf si NOTION_REDIRECT_URI force une valeur précise. */
+export const notionRedirectUri = (req: Request) => env.NOTION_REDIRECT_URI || `${originOf(req)}/api/integrations/notion/callback`;
 
 /* ------------------------------ Notion HTTP ------------------------------ */
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -205,7 +213,7 @@ integrationsRouter.get('/integrations', h(async (req, res) => {
   res.json({
     integrations: list,
     available: {
-      notion: { configured: notionConfigured(), redirectUri: notionConfigured() ? env.NOTION_REDIRECT_URI : `${env.APP_URL}/api/integrations/notion/callback` },
+      notion: { configured: notionConfigured(), redirectUri: notionRedirectUri(req) },
       // Honest status: there is no public API for personal NotebookLM accounts (see docs/notebooklm.md).
       notebooklm: { configured: false, mode: 'manual-export' },
     },
@@ -213,16 +221,16 @@ integrationsRouter.get('/integrations', h(async (req, res) => {
 }));
 
 integrationsRouter.get('/integrations/notion/connect', h(async (req, res) => {
-  if (!notionConfigured()) throw new HttpError(503, 'Notion n’est pas configuré sur ce serveur (NOTION_CLIENT_ID / SECRET / REDIRECT_URI).', 'NOTION_NOT_CONFIGURED');
+  if (!notionConfigured()) throw new HttpError(503, 'Notion n’est pas configuré sur ce serveur (NOTION_CLIENT_ID / NOTION_CLIENT_SECRET).', 'NOTION_NOT_CONFIGURED');
   const state = randomBytes(24).toString('base64url');
   res.cookie(STATE_COOKIE, state, { httpOnly: true, secure: isProd, sameSite: 'lax', maxAge: 10 * 60_000, path: '/' });
   const u = new URL('https://api.notion.com/v1/oauth/authorize');
-  u.search = new URLSearchParams({ client_id: env.NOTION_CLIENT_ID!, response_type: 'code', owner: 'user', redirect_uri: env.NOTION_REDIRECT_URI!, state }).toString();
+  u.search = new URLSearchParams({ client_id: env.NOTION_CLIENT_ID!, response_type: 'code', owner: 'user', redirect_uri: notionRedirectUri(req), state }).toString();
   res.json({ url: u.toString() });
 }));
 
 integrationsRouter.get('/integrations/notion/callback', h(async (req, res) => {
-  const back = (q: string) => res.redirect(`${env.APP_URL}/integrations?${q}`);
+  const back = (q: string) => res.redirect(`${originOf(req)}/integrations?${q}`);
   const { code, state, error } = req.query as Record<string, string | undefined>;
   const cookie = req.cookies?.[STATE_COOKIE] as string | undefined;
   res.clearCookie(STATE_COOKIE, { path: '/' });
@@ -232,7 +240,7 @@ integrationsRouter.get('/integrations/notion/callback', h(async (req, res) => {
   const r = await fetch(`${API}/oauth/token`, {
     method: 'POST',
     headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/json', 'Notion-Version': NOTION_VERSION },
-    body: JSON.stringify({ grant_type: 'authorization_code', code, redirect_uri: env.NOTION_REDIRECT_URI }),
+    body: JSON.stringify({ grant_type: 'authorization_code', code, redirect_uri: notionRedirectUri(req) }),
   });
   if (!r.ok) {
     logger.warn({ status: r.status }, 'notion token exchange failed');

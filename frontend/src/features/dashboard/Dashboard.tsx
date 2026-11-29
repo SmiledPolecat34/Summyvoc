@@ -68,7 +68,7 @@ export default function Dashboard() {
                     <Link to={`/recordings/${r.id}`} className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-sunken">
                       {r.favorite && <Star className="size-3.5 fill-current text-warn" aria-label="Favori" />}
                       <span className="min-w-0 flex-1 truncate font-medium">{r.title}</span>
-                      <span className="hidden text-xs text-muted sm:inline">{fmtDuration(r.durationSec)}</span>
+                      <span className="hidden text-xs text-muted sm:inline">{r.source === 'DOCUMENT' ? 'PDF' : fmtDuration(r.durationSec)}</span>
                       <span className="text-xs text-muted">{fmtDate(r.createdAt)}</span>
                       <StatusBadge status={r.status} />
                     </Link>

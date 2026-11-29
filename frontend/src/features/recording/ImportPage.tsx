@@ -2,7 +2,9 @@ import { useRef, useState, type DragEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, FileAudio, RefreshCw, UploadCloud, X } from 'lucide-react';
-import { ACCEPTED_AUDIO_EXTENSIONS } from '@summyvoc/shared';
+import { ACCEPTED_AUDIO_EXTENSIONS, ACCEPTED_DOCUMENT_EXTENSIONS } from '@summyvoc/shared';
+
+const ACCEPTED: readonly string[] = [...ACCEPTED_AUDIO_EXTENSIONS, ...ACCEPTED_DOCUMENT_EXTENSIONS];
 import { api } from '../../services/api';
 import { cancelUpload, uploadResumable, type UploadConfig } from './chunkedUpload';
 import { TranscriptionOptions, useTranscriptionOptions } from './TranscriptionOptions';
@@ -30,7 +32,7 @@ export default function ImportPage() {
   const add = (files: FileList | File[]) => {
     const next: Item[] = [...files].map((file, k) => {
       const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-      const bad = !(ACCEPTED_AUDIO_EXTENSIONS as readonly string[]).includes(ext) ? `Format .${ext} non pris en charge` : file.size > maxBytes ? `Fichier trop volumineux (max ${fmtSize(maxBytes)})` : undefined;
+      const bad = !ACCEPTED.includes(ext) ? `Format .${ext} non pris en charge` : file.size > maxBytes ? `Fichier trop volumineux (max ${fmtSize(maxBytes)})` : undefined;
       return { id: Date.now() + k, file, pct: 0, state: bad ? 'error' : 'wait', error: bad, fatal: Boolean(bad) };
     });
     setItems((l) => [...l, ...next]);
@@ -69,7 +71,7 @@ export default function ImportPage() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Importer un fichier" sub="L’audio est extrait (la vidéo est ignorée), compressé et transcrit par segments." />
+      <PageHeader title="Importer un fichier" sub="Audio ou vidéo : le son est extrait, compressé et transcrit. PDF : le texte est extrait. Ensuite : compte rendu, fiches, quiz, chat IA." />
       <div
         data-tour="import-drop"
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop}
@@ -77,9 +79,9 @@ export default function ImportPage() {
       >
         <UploadCloud className="mb-3 size-8 text-muted" aria-hidden />
         <p className="font-medium">Glissez vos fichiers ici</p>
-        <p className="mt-1 text-sm text-muted">WAV, MP3, M4A, AAC, OGG, FLAC, WebM, MP4, MOV · {fmtSize(maxBytes)} max par fichier</p>
+        <p className="mt-1 text-sm text-muted">WAV, MP3, M4A, AAC, OGG, FLAC, WebM, MP4, MOV, PDF · {fmtSize(maxBytes)} max par fichier</p>
         <Button className="mt-4" onClick={() => input.current?.click()}>Parcourir…</Button>
-        <input ref={input} type="file" multiple hidden accept={ACCEPTED_AUDIO_EXTENSIONS.map((e) => `.${e}`).join(',')} onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
+        <input ref={input} type="file" multiple hidden accept={ACCEPTED.map((e) => `.${e}`).join(',')} onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
       </div>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <Field label="Langue du contenu"><Select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy}><option value="">Détection automatique</option><option value="fr">Français</option><option value="en">Anglais</option><option value="es">Espagnol</option><option value="de">Allemand</option><option value="it">Italien</option></Select></Field>
@@ -102,7 +104,7 @@ export default function ImportPage() {
             </div>
             {(i.state === 'up' || i.state === 'wait') && <div className="mt-2"><Progress value={i.pct} label={`Envoi de ${i.file.name}`} /><p className="mt-1 text-xs text-muted">{Math.round(i.pct)} % envoyé</p></div>}
             {i.note && <p role="status" className="mt-1.5 text-xs text-warn">{i.note}</p>}
-            {i.state === 'done' && <p className="mt-1.5 text-xs text-muted">Transcription lancée en arrière-plan. <Link className="text-accent underline" to={`/recordings/${i.recordingId}`}>Suivre l’avancement</Link></p>}
+            {i.state === 'done' && <p className="mt-1.5 text-xs text-muted">Traitement lancé en arrière-plan. <Link className="text-accent underline" to={`/recordings/${i.recordingId}`}>Suivre l’avancement</Link></p>}
             {i.state === 'error' && <><p role="alert" className="mt-1.5 text-xs text-danger">{i.error}</p>{!i.fatal && <Button variant="primary" size="sm" className="mt-2" onClick={() => retry(i)} disabled={busy}><RefreshCw className="size-3.5" />Relancer l’envoi</Button>}</>}
           </li>
         ))}

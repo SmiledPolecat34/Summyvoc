@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Copy, RefreshCw, Send, Square } from 'lucide-react';
 import { api, streamSse } from '../../services/api';
 import type { ChatMsg, ChatSource } from '../../services/types';
-import { errMsg, fmtClock, useToast } from '../../hooks/core';
+import { errMsg, fmtPos, useToast } from '../../hooks/core';
 import { Button, Skeleton } from '../../components/ui';
 import { Markdown } from '../../components/Markdown';
 
@@ -109,7 +109,7 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
                 )}
                 {m.sources && m.sources.length > 0 && !busy && (
                   <details className="mt-2 text-xs text-muted"><summary className="cursor-pointer select-none">{m.sources.length} source(s)</summary>
-                    <ul className="mt-1.5 space-y-1.5">{m.sources.map((s) => <li key={s.ref}><button onClick={() => cite(m, s.ref)} className="text-left hover:text-ink"><span className="mr-1.5 rounded bg-accent-soft px-1 font-semibold text-accent">{s.ref}</span><span className="font-mono">{fmtClock(s.startSec)}</span> · {s.title} — <span className="italic">{s.text.slice(0, 140)}</span></button></li>)}</ul>
+                    <ul className="mt-1.5 space-y-1.5">{m.sources.map((s) => <li key={s.ref}><button onClick={() => cite(m, s.ref)} className="text-left hover:text-ink"><span className="mr-1.5 rounded bg-accent-soft px-1 font-semibold text-accent">{s.ref}</span><span className="font-mono">{fmtPos(s.startSec, s.isDoc)}</span> · {s.title} — <span className="italic">{s.text.slice(0, 140)}</span></button></li>)}</ul>
                   </details>
                 )}
               </div>

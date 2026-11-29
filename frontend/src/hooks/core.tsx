@@ -76,7 +76,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Erreur inattendue');
+/** Message d'erreur lisible : ajoute la raison précise d'une validation (ex. « Doit contenir majuscule… ») quand le serveur la donne. */
+export const errMsg = (e: unknown) => {
+  if (e instanceof ApiError) {
+    const d = Array.isArray(e.details) ? (e.details as { message?: unknown }[]) : [];
+    const reason = d.map((x) => (typeof x?.message === 'string' ? x.message : '')).find((m) => m && !/^(Invalid|Too |Required|Expected|String must|Number must)/i.test(m));
+    return reason ? `${e.message} : ${reason}` : e.message;
+  }
+  return e instanceof Error ? e.message : 'Erreur inattendue';
+};
 
 /* ---------------- job polling ---------------- */
 export function useJob(jobId: string | null | undefined, onDone?: (job: Job) => void) {
@@ -124,6 +132,10 @@ export const fmtClock = (s: number) => {
   const m = Math.floor((t % 3600) / 60);
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`;
 };
+/** Repère dans la source : « p. 12 » pour un document (le « temps » d'un segment est sa page), sinon l'horloge. */
+export const fmtPos = (s: number, isDoc?: boolean) => (isDoc ? `p. ${Math.max(1, Math.round(s))}` : fmtClock(s));
+/** Durée d'un enregistrement, ou nombre de pages d'un document. */
+export const fmtLength = (r: { source: string; durationSec: number; metadata?: { pages?: number } }) => (r.source === 'DOCUMENT' ? `${r.metadata?.pages ?? '?'} page${(r.metadata?.pages ?? 2) > 1 ? 's' : ''}` : fmtDuration(r.durationSec));
 /** "dans 4 min", "dans 1 h 05", "imminent" */
 export const fmtIn = (iso: string | null | undefined) => {
   if (!iso) return 'durée indéterminée';

@@ -26,6 +26,8 @@ export class HttpError extends Error {
 }
 export const badRequest = (m: string, d?: unknown) => new HttpError(400, m, 'BAD_REQUEST', d);
 export const unauthorized = (m = 'Authentification requise') => new HttpError(401, m, 'UNAUTHORIZED');
+/** Mot de passe de confirmation erroné alors que la session est valide : ne doit JAMAIS déconnecter l'utilisateur. */
+export const badPassword = (m: string) => new HttpError(401, m, 'BAD_PASSWORD');
 export const forbidden = (m = 'Accès refusé') => new HttpError(403, m, 'FORBIDDEN');
 export const notFound = (m = 'Ressource introuvable') => new HttpError(404, m, 'NOT_FOUND');
 export const conflict = (m: string, code = 'CONFLICT') => new HttpError(409, m, code);

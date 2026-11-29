@@ -19,6 +19,7 @@ enum RecordingSource {
   TAB
   MIC_SYSTEM
   IMPORT
+  DOCUMENT
 }
 
 enum RecordingStatus {

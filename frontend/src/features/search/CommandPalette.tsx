@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, FileText, FolderClosed, GraduationCap, Search, Type } from 'lucide-react';
 import { api } from '../../services/api';
-import { fmtClock } from '../../hooks/core';
+import { fmtPos } from '../../hooks/core';
 import type { SearchHit, SnippetPart } from '../../services/types';
 import { Skeleton } from '../../components/ui';
 
@@ -87,7 +87,7 @@ function Palette({ onClose }: { onClose: () => void }) {
               <button key={`${h.kind}-${i}`} role="option" aria-selected={i === active} onMouseEnter={() => setActive(i)} onClick={() => go(h)} className={`flex w-full gap-3 rounded-lg px-3 py-2.5 text-left ${i === active ? 'bg-sunken' : ''}`}>
                 <Icon className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2 text-xs text-muted"><span>{LABEL[h.kind]}</span><span>·</span><span className="truncate">{h.title}</span>{h.startSec !== undefined && <span className="font-mono">{fmtClock(h.startSec)}</span>}</span>
+                  <span className="flex items-center gap-2 text-xs text-muted"><span>{LABEL[h.kind]}</span><span>·</span><span className="truncate">{h.title}</span>{h.startSec !== undefined && <span className="font-mono">{fmtPos(h.startSec, h.isDoc)}</span>}</span>
                   <span className="mt-0.5 line-clamp-2 block text-sm"><Snippet parts={h.snippet} /></span>
                 </span>
               </button>

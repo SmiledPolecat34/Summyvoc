@@ -36,8 +36,6 @@ services:
         sync: false
       - key: NOTION_CLIENT_SECRET
         sync: false
-      - key: NOTION_REDIRECT_URI # https://<your-app>.onrender.com/api/integrations/notion/callback
-        sync: false
       - key: MAX_UPLOAD_SIZE_MB
         value: "100"
       - key: MAX_CONCURRENT_JOBS

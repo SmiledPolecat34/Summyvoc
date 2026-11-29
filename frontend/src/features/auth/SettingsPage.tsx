@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useTheme, useToast } from '../../hooks/core';
+import { Check, X } from 'lucide-react';
 import { Button, Dialog, Field, PageHeader, Select, PasswordInput } from '../../components/ui';
 
 export default function SettingsPage() {
@@ -24,7 +25,15 @@ export default function SettingsPage() {
     onSuccess: async () => { setDanger(null); setConfirmPw(''); if (danger === 'delete') await logout().catch(() => undefined); else toast('Toutes vos données ont été supprimées', 'ok'); },
     onError: (e) => toast(errMsg(e), 'error'),
   });
-  const submit = (e: FormEvent) => { e.preventDefault(); change.mutate(); };
+  const rules = [
+    { ok: next.length >= 12, label: '12 caractères minimum' },
+    { ok: /[A-Z]/.test(next), label: 'Une majuscule' },
+    { ok: /[a-z]/.test(next), label: 'Une minuscule' },
+    { ok: /\d/.test(next), label: 'Un chiffre' },
+    { ok: next.length > 0 && next !== current, label: 'Différent du mot de passe actuel' },
+  ];
+  const valid = current.length > 0 && rules.every((r) => r.ok);
+  const submit = (e: FormEvent) => { e.preventDefault(); if (valid) change.mutate(); };
 
   return (
     <div className="max-w-xl">
@@ -40,8 +49,11 @@ export default function SettingsPage() {
         <h2 className="mb-3 font-semibold">Mot de passe</h2>
         <form onSubmit={submit} className="space-y-3">
           <Field label="Mot de passe actuel"><PasswordInput autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
-          <Field label="Nouveau mot de passe" hint="12 caractères minimum, avec majuscule, minuscule et chiffre."><PasswordInput autoComplete="new-password" required minLength={12} value={next} onChange={(e) => setNext(e.target.value)} /></Field>
-          <Button type="submit" variant="primary" loading={change.isPending}>Modifier</Button>
+          <Field label="Nouveau mot de passe"><PasswordInput autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+          <ul className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2" aria-label="Règles du mot de passe">
+            {rules.map((r) => <li key={r.label} className={`flex items-center gap-1.5 ${r.ok ? 'text-ok' : 'text-muted'}`}>{r.ok ? <Check className="size-3.5" aria-hidden /> : <X className="size-3.5" aria-hidden />}{r.label}</li>)}
+          </ul>
+          <Button type="submit" variant="primary" loading={change.isPending} disabled={!valid}>Modifier</Button>
         </form>
       </section>
 

@@ -4,10 +4,10 @@ import { Link, useParams } from 'react-router-dom';
 import { Check, RotateCcw, X } from 'lucide-react';
 import { api } from '../../services/api';
 import type { QuizQ, QuizResult } from '../../services/types';
-import { errMsg, fmtClock, fmtDate, useToast } from '../../hooks/core';
+import { errMsg, fmtDate, fmtPos, useToast } from '../../hooks/core';
 import { Button, Input, PageHeader, Skeleton } from '../../components/ui';
 
-interface QuizData { quiz: { id: string; title: string; recordingIds: string[]; questions: QuizQ[] }; attempts: { id: string; score: number; total: number; createdAt: string }[] }
+interface QuizData { quiz: { id: string; title: string; recordingIds: string[]; params?: { sourceKind?: string }; questions: QuizQ[] }; attempts: { id: string; score: number; total: number; createdAt: string }[] }
 interface AttemptRes { attempt: { score: number; total: number }; results: QuizResult[]; weakTopics: { topic: string; misses: number }[] }
 
 export default function QuizPlayer() {
@@ -93,7 +93,7 @@ export default function QuizPlayer() {
                   <p className="flex items-center gap-1.5 font-medium">{r.correct ? <><Check className="size-4 text-ok" />Correct</> : <><X className="size-4 text-danger" />Incorrect</>}</p>
                   {(!r.correct || qq.type === 'open') && <p className="mt-1">Réponse attendue : <span className="font-medium">{fmtExpected(qq, r.expected)}</span></p>}
                   {r.explanation && <p className="mt-1 text-muted">{r.explanation}</p>}
-                  {r.sourceRef !== null && <Link className="mt-1 inline-block text-xs text-accent underline" to={`/recordings/${quiz.recordingIds[0]}?tab=transcript&t=${Math.floor(r.sourceRef)}`}>Voir le passage ({fmtClock(r.sourceRef)})</Link>}
+                  {r.sourceRef !== null && <Link className="mt-1 inline-block text-xs text-accent underline" to={`/recordings/${quiz.recordingIds[0]}?tab=transcript&t=${Math.floor(r.sourceRef)}`}>Voir le passage ({fmtPos(r.sourceRef, quiz.params?.sourceKind === 'page')})</Link>}
                 </div>
               )}
               {qq.type === 'open' && !res && cur ? (

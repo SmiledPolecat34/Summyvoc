@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { Router } from 'express';
-import { chatSendSchema, formatTimestamp } from '@summyvoc/shared';
+import { chatSendSchema, formatPosition } from '@summyvoc/shared';
 import { assertQuota, h, logger, notFound, parse, prisma } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { retrieveContext } from '../documents/context.js';
@@ -10,11 +10,11 @@ import { chatStream, type ChatMessage } from '../transcription/groq.js';
 export const chatRouter = Router();
 chatRouter.use(requireAuth);
 
-const CHAT_SYSTEM = `Tu es l'assistant d'un carnet d'enregistrements (comme NotebookLM). Tu réponds aux questions de l'utilisateur à partir des PASSAGES numérotés fournis.
+const CHAT_SYSTEM = `Tu es l'assistant d'un carnet de sources (enregistrements audio et documents PDF, comme NotebookLM). Tu réponds aux questions de l'utilisateur à partir des PASSAGES numérotés fournis.
 ${SAFETY_RULES}
 RÈGLES DE RÉPONSE
 - Cite tes sources avec les marqueurs [S1], [S2]... correspondant aux passages utilisés, juste après l'affirmation concernée.
-- Si la réponse n'est pas dans les passages, dis-le clairement ("Cette information ne figure pas dans l'enregistrement") avant tout complément.
+- Si la réponse n'est pas dans les passages, dis-le clairement ("Cette information ne figure pas dans la source") avant tout complément.
 - Tout complément issu de tes connaissances générales doit être introduit par "Hors sources :".
 - Réponds dans la langue de la question. Markdown autorisé (listes, tableaux, code, formules LaTeX entre $...$).`;
 
@@ -22,7 +22,7 @@ const sse = (res: Response, event: string, data: unknown) => res.write(`event: $
 
 async function answer(res: Response, userId: string, conversationId: string, recordingIds: string[], question: string) {
   const ctx = await retrieveContext(userId, recordingIds, question);
-  const numbered = ctx.sources.map((s, i) => `[S${i + 1}] (${s.title} @ ${formatTimestamp(s.startSec)}) ${s.text}`).join('\n');
+  const numbered = ctx.sources.map((s, i) => `[S${i + 1}] (${s.title} @ ${formatPosition(s.startSec, s.isDoc)}) ${s.text}`).join('\n');
   const history = await prisma.chatMessage.findMany({ where: { conversationId }, orderBy: { createdAt: 'desc' }, take: 7 });
   const messages: ChatMessage[] = [
     { role: 'system', content: CHAT_SYSTEM },

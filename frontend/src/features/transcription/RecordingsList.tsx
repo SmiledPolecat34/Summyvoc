@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { BookOpen, FileText, GraduationCap, Mic, Star } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Folder, Recording } from '../../services/types';
-import { fmtDate, fmtDuration, fmtIn } from '../../hooks/core';
+import { fmtDate, fmtIn, fmtLength } from '../../hooks/core';
 import { Button, EmptyState, Input, PageHeader, Progress, Skeleton, StatusBadge } from '../../components/ui';
 
 type Mode = 'all' | 'favorites' | 'SUMMARY' | 'STUDY_SHEET';
@@ -50,7 +50,7 @@ export default function RecordingsList({ mode }: { mode: Mode }) {
               <button onClick={() => fav.mutate(r)} aria-label={r.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-pressed={r.favorite} className="rounded-md p-1.5 text-muted hover:bg-sunken"><Star className={`size-4 ${r.favorite ? 'fill-current text-warn' : ''}`} /></button>
               <Link to={`/recordings/${r.id}`} className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{r.title}</span>
-                <span className="block truncate text-xs text-muted">{fmtDate(r.createdAt)} · {fmtDuration(r.durationSec)}{r.language ? ` · ${r.language}` : ''}{r.tags.length ? ` · ${r.tags.map((t) => `#${t}`).join(' ')}` : ''}</span>
+                <span className="block truncate text-xs text-muted">{fmtDate(r.createdAt)} · {fmtLength(r)}{r.language ? ` · ${r.language}` : ''}{r.tags.length ? ` · ${r.tags.map((t) => `#${t}`).join(' ')}` : ''}</span>
                 {(r.status === 'PROCESSING' || r.status === 'UPLOADED') && <div className="mt-1.5 max-w-48"><Progress value={r.jobs?.[0]?.progress ?? 5} label="Transcription" /></div>}
                 {r.status === 'QUOTA_WAIT' && <span className="mt-1 block text-xs text-warn">Quota atteint{r.metadata.resumeAt ? ` · reprise ${fmtIn(r.metadata.resumeAt)}` : ''}</span>}
               </Link>
