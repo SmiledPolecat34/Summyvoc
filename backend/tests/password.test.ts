@@ -9,6 +9,14 @@ beforeAll(async () => {
 });
 
 describe('changement de mot de passe', () => {
+  it('mot de passe actuel erroné : message clair et la session reste ouverte', async () => {
+    const r = await post(agent, '/api/auth/change-password', { currentPassword: 'Faux-Mot-De-Passe-1', newPassword: 'Qwertyuiop12w' });
+    expect(r.status).toBe(401);
+    expect(r.body.error.code).toBe('BAD_PASSWORD'); // code distinct : le client ne le prend pas pour une session expirée
+    expect(r.body.error.message).toContain('actuel incorrect');
+    expect((await agent.get('/api/auth/me')).status).toBe(200); // toujours connecté
+  });
+
   it('refuse un mot de passe sans majuscule en expliquant pourquoi', async () => {
     const r = await post(agent, '/api/auth/change-password', { currentPassword: PASSWORD, newPassword: 'qwertyuiop12w' });
     expect(r.status).toBe(400);

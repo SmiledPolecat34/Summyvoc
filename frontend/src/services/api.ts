@@ -21,7 +21,8 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
   if (res.status === 204) return undefined as T;
   const data = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string; details?: unknown } };
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith('/auth/login')) onUnauthorized?.();
+    // 401 = session expirée -> retour à la connexion. Un mot de passe de confirmation erroné (BAD_PASSWORD) n'est PAS une session expirée.
+    if (res.status === 401 && data.error?.code !== 'BAD_PASSWORD' && !path.startsWith('/auth/login')) onUnauthorized?.();
     throw new ApiError(res.status, data.error?.message ?? `Erreur ${res.status}`, data.error?.code, data.error?.details);
   }
   return data as T;
