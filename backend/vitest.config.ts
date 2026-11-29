@@ -19,6 +19,8 @@ export default defineConfig({
       SESSION_SECRET: 'test-session-secret-test-session-secret-123',
       ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       GROQ_API_KEY: 'gsk_test_key_not_real',
+      RESEND_API_KEY: 're_test_key_not_real',
+      REPORT_TO_EMAIL: 'proprietaire@example.test',
       NOTION_CLIENT_ID: 'test-client',
       NOTION_CLIENT_SECRET: 'test-secret',
       APP_URL: 'http://localhost:5173',

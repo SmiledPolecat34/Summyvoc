@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createUserSchema, passwordSchema, userLimitsSchema } from '@summyvoc/shared';
 import { conflict, forbidden, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { hashPassword, requireAdmin, requireAuth } from '../auth/auth.js';
+import { deliverReport } from '../reports/reports.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireAdmin);
@@ -114,5 +115,23 @@ adminRouter.get(
         inputTokens: u._sum.inputTokens ?? 0, outputTokens: u._sum.outputTokens ?? 0,
       })),
     });
+  }),
+);
+
+/* ----------------------------- signalements ----------------------------- */
+adminRouter.get(
+  '/reports',
+  h(async (_req, res) => {
+    const reports = await prisma.report.findMany({ orderBy: { createdAt: 'desc' }, take: 100, include: { user: { select: { name: true, email: true } } } });
+    res.json({ reports });
+  }),
+);
+
+/** Renvoie l'e-mail d'un signalement (ex. après avoir configuré l'envoi, ou si l'envoi avait échoué). */
+adminRouter.post(
+  '/reports/:id/resend',
+  h(async (req, res) => {
+    const status = await deliverReport(String(req.params.id));
+    res.json({ status });
   }),
 );

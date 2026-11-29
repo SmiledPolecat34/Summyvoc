@@ -22,6 +22,7 @@ import { exportsRouter } from './modules/exports/exports.js';
 import { integrationsRouter } from './modules/integrations/notion.js';
 import { quizzesRouter } from './modules/quizzes/quizzes.js';
 import { dashboardRouter, foldersRouter, recordingsRouter } from './modules/recordings/recordings.js';
+import { reportsRouter } from './modules/reports/reports.js';
 import { searchRouter } from './modules/search/search.js';
 import { storageRouter } from './modules/storage/storage.js';
 import { openApiSpec } from './openapi.js';
@@ -81,7 +82,7 @@ export function createApp() {
   app.use('/api/folders', foldersRouter);
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/storage', storageRouter);
-  app.use('/api', aiRouter, jobsRouter, documentsRouter, quizzesRouter, chatRouter, searchRouter, exportsRouter, integrationsRouter);
+  app.use('/api', aiRouter, jobsRouter, documentsRouter, quizzesRouter, chatRouter, searchRouter, exportsRouter, integrationsRouter, reportsRouter);
   app.use('/api', (_req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route inconnue' } }));
 
   // Compiled frontend, served by the same service (single Render web service).

@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { normalizeForSearch } from '@summyvoc/shared';
 import { extractText, getDocumentProxy } from 'unpdf';
+import { prisma } from '../../shared/core.js';
 
 /**
  * Import de documents (PDF avec texte) : le texte est découpé en passages stockés comme des segments de transcription,
@@ -71,4 +73,27 @@ export async function extractPdf(path: string): Promise<{ pages: number; passage
   if (chars < 30) throw new NoTextError('Ce PDF ne contient pas de texte exploitable (document scanné ou fait d’images). La reconnaissance de texte sur image (OCR) n’est pas prise en charge.');
   if (chars > MAX_DOCUMENT_CHARS) throw new TooLargeError('Ce document contient trop de texte pour être importé (maximum environ 3 millions de caractères).');
   return { pages: pdf.numPages, passages };
+}
+
+/** Regroupe des passages en « pages » virtuelles d'environ `pageChars` caractères (sources sans pagination, ex. une page Notion). */
+export function toVirtualPages(chunks: string[], pageChars = 3000): DocPassage[] {
+  let cum = 0;
+  return chunks.map((text) => {
+    const page = Math.floor(cum / pageChars) + 1;
+    cum += text.length;
+    return { page, text };
+  });
+}
+
+/** Enregistre les passages d'un document comme segments de l'enregistrement (idempotent : une relance repart de zéro). */
+export async function saveDocumentPassages(recordingId: string, passages: DocPassage[]) {
+  const BATCH = 500;
+  await prisma.$transaction(async (tx) => {
+    await tx.transcriptSegment.deleteMany({ where: { recordingId } });
+    for (let i = 0; i < passages.length; i += BATCH) {
+      await tx.transcriptSegment.createMany({
+        data: passages.slice(i, i + BATCH).map((p, k) => ({ recordingId, position: i + k, startSec: p.page, endSec: p.page, text: p.text, searchText: normalizeForSearch(p.text) })),
+      });
+    }
+  }, { timeout: 120_000, maxWait: 20_000 });
 }

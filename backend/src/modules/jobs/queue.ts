@@ -135,7 +135,7 @@ async function execute(job: ProcessingJob) {
 }
 
 async function onJobFailed(job: ProcessingJob, message: string, code?: string) {
-  if (job.type === 'TRANSCRIBE' && job.recordingId) {
+  if ((job.type === 'TRANSCRIBE' || job.type === 'NOTION_IMPORT') && job.recordingId) {
     await prisma.recording.update({
       where: { id: job.recordingId },
       data: { status: 'FAILED', metadata: { error: message, needsReimport: code === 'FILE_LOST' } },

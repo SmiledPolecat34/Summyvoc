@@ -9,11 +9,11 @@ import { Button, Dialog, Progress, StatusBadge } from '../../components/ui';
 
 export const JOB_LABEL: Record<string, string> = {
   TRANSCRIBE: 'Transcription', GENERATE_DOCUMENT: 'Génération de document', GENERATE_QUIZ: 'Génération du quiz',
-  GENERATE_FLASHCARDS: 'Génération des flashcards', NOTION_EXPORT: 'Export Notion',
+  GENERATE_FLASHCARDS: 'Génération des flashcards', NOTION_EXPORT: 'Export Notion', NOTION_IMPORT: 'Import Notion',
 };
 const DEFAULT_STEP: Record<string, string> = {
   TRANSCRIBE: 'Transcription de l’audio', GENERATE_DOCUMENT: 'Génération par l’IA', GENERATE_QUIZ: 'Génération des questions',
-  GENERATE_FLASHCARDS: 'Création des cartes', NOTION_EXPORT: 'Envoi vers Notion',
+  GENERATE_FLASHCARDS: 'Création des cartes', NOTION_EXPORT: 'Envoi vers Notion', NOTION_IMPORT: 'Lecture de la page Notion',
 };
 
 export type JobRow = Job & { attempts?: number; maxAttempts?: number; updatedAt?: string; recording?: { id: string; title: string; status: string } | null };

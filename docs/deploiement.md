@@ -63,6 +63,7 @@ Coût visé : **0 €/mois**. Les limites ci-dessous ont été relevées le 28/1
 | `MAX_CONCURRENT_JOBS` | non | défaut 2 (1 dans `render.yaml`) |
 | `DEFAULT_DAILY_AUDIO_MINUTES`, `DEFAULT_DAILY_LLM_REQUESTS` | non | Limites par utilisateur (modifiables par l’admin) |
 | `DEFAULT_STORAGE_MB` | non | Stockage par utilisateur en Mo (défaut 100, modifiable par l’admin). Neon gratuit = 512 Mo au total |
+| `RESEND_API_KEY`, `REPORT_TO_EMAIL` | non | Signalements des utilisateurs envoyés par e-mail (clé API Resend gratuite). Sans elles, les signalements sont quand même enregistrés et visibles dans Administration. `REPORT_FROM_EMAIL` : expéditeur (défaut `onboarding@resend.dev`, qui ne peut écrire qu’à l’adresse du compte Resend) |
 | `GROQ_BASE_URL` | non | **Tests uniquement** |
 | `FFMPEG_PATH`, `TMP_DIR` | non | Définis par le Dockerfile |
 

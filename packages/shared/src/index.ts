@@ -29,6 +29,21 @@ export const passwordSchema = z
     message: 'Doit contenir majuscule, minuscule et chiffre',
   });
 
+export const REPORT_TYPES = ['BUG', 'TRANSCRIPTION', 'SUGGESTION', 'ACCOUNT', 'PRIVACY', 'OTHER'] as const;
+export type ReportType = (typeof REPORT_TYPES)[number];
+export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
+  BUG: 'Bug / problème technique',
+  TRANSCRIPTION: 'Qualité de la transcription ou de l’IA',
+  SUGGESTION: 'Idée / amélioration',
+  ACCOUNT: 'Compte ou accès',
+  PRIVACY: 'Données personnelles / confidentialité',
+  OTHER: 'Autre',
+};
+export const createReportSchema = z.object({
+  type: z.enum(REPORT_TYPES),
+  message: z.string().trim().min(10, 'Décrivez votre demande en au moins 10 caractères').max(3000, '3000 caractères maximum'),
+});
+
 export const loginSchema = z.object({
   email: z.string().email().max(200).transform((v) => v.trim().toLowerCase()),
   password: z.string().min(1).max(200),

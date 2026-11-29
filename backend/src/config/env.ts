@@ -14,6 +14,10 @@ const schema = z.object({
   ADMIN_EMAIL: z.string().email().optional().or(z.literal('')),
   ADMIN_PASSWORD: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
+  /** Signalements : envoi par e-mail (Resend). Le destinataire n'est jamais montré aux utilisateurs. */
+  RESEND_API_KEY: z.string().optional(),
+  REPORT_TO_EMAIL: z.string().email().optional().or(z.literal('')),
+  REPORT_FROM_EMAIL: z.string().default('Summyvoc <onboarding@resend.dev>'),
   /** Override only for tests (fake Groq server). */
   GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
   /** Max characters of source text per AI request. Free tiers cap tokens/request (~8k): keep the default unless your plan allows more. */

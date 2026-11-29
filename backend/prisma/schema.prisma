@@ -50,6 +50,7 @@ enum JobType {
   GENERATE_QUIZ
   GENERATE_FLASHCARDS
   NOTION_EXPORT
+  NOTION_IMPORT
 }
 
 enum JobStatus {
@@ -88,6 +89,7 @@ model User {
   exports       ExternalExport[]
   jobs          ProcessingJob[]
   usage         UsageLog[]
+  reports       Report[]
 }
 
 model Session {
@@ -362,4 +364,30 @@ model ProviderRateInfo {
   lastLimitAt           DateTime?
   blockedUntil          DateTime?
   observedAt            DateTime  @default(now())
+}
+
+enum ReportType {
+  BUG
+  TRANSCRIPTION
+  SUGGESTION
+  ACCOUNT
+  PRIVACY
+  OTHER
+}
+
+/// Signalements écrits par les utilisateurs (bug, idée, compte...). Transmis par e-mail à l'administrateur.
+model Report {
+  id          String     @id @default(cuid())
+  userId      String
+  type        ReportType
+  message     String
+  userAgent   String     @default("")
+  /// PENDING | SENT | FAILED | NOT_CONFIGURED
+  emailStatus String     @default("PENDING")
+  emailError  String?
+  createdAt   DateTime   @default(now())
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
 }

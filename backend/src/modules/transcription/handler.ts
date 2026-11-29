@@ -7,7 +7,7 @@ import { env } from '../../config/env.js';
 import { assertQuota, logger, prisma } from '../../shared/core.js';
 import { PermanentError, registerHandler, type JobContext } from '../jobs/queue.js';
 import { extractAndSplit, probeDuration } from './ffmpeg.js';
-import { extractPdf, NoTextError, TooLargeError } from './document.js';
+import { extractPdf, NoTextError, saveDocumentPassages, TooLargeError } from './document.js';
 import { transcribeFile } from './groq.js';
 import { buildPrompt } from './quality.js';
 
@@ -41,15 +41,7 @@ async function importPdf(ctx: JobContext, recordingId: string, sourcePath: strin
     throw new PermanentError('Ce PDF est illisible, protégé par un mot de passe ou corrompu.', 'BAD_MEDIA');
   }
   await ctx.progress(50, { step: `Enregistrement du texte (${doc.pages} page${doc.pages > 1 ? 's' : ''})` });
-  const BATCH = 500;
-  await prisma.$transaction(async (tx) => {
-    await tx.transcriptSegment.deleteMany({ where: { recordingId } }); // idempotent : une relance repart de zéro
-    for (let i = 0; i < doc.passages.length; i += BATCH) {
-      await tx.transcriptSegment.createMany({
-        data: doc.passages.slice(i, i + BATCH).map((p, k) => ({ recordingId, position: i + k, startSec: p.page, endSec: p.page, text: p.text, searchText: normalizeForSearch(p.text) })),
-      });
-    }
-  }, { timeout: 120_000, maxWait: 20_000 });
+  await saveDocumentPassages(recordingId, doc.passages);
   await prisma.recording.update({ where: { id: recordingId }, data: { status: 'COMPLETED', durationSec: 0, metadata: { kind: 'document', pages: doc.pages, passages: doc.passages.length } } });
   await removeRecordingDir(recordingId); // le PDF n'est pas conservé
   return { segments: doc.passages.length };

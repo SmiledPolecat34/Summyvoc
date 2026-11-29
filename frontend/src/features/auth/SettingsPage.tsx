@@ -12,12 +12,13 @@ export default function SettingsPage() {
   const toast = useToast();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
   const [danger, setDanger] = useState<'purge' | 'delete' | null>(null);
   const [confirmPw, setConfirmPw] = useState('');
 
   const change = useMutation({
     mutationFn: () => api('/auth/change-password', { body: { currentPassword: current, newPassword: next } }),
-    onSuccess: async () => { toast('Mot de passe modifié', 'ok'); setCurrent(''); setNext(''); await refresh(); },
+    onSuccess: async () => { toast('Mot de passe modifié', 'ok'); setCurrent(''); setNext(''); setAgain(''); await refresh(); },
     onError: (e) => toast(errMsg(e), 'error'),
   });
   const erase = useMutation({
@@ -31,6 +32,7 @@ export default function SettingsPage() {
     { ok: /[a-z]/.test(next), label: 'Une minuscule' },
     { ok: /\d/.test(next), label: 'Un chiffre' },
     { ok: next.length > 0 && next !== current, label: 'Différent du mot de passe actuel' },
+    { ok: next.length > 0 && next === again, label: 'Les deux saisies sont identiques' },
   ];
   const valid = current.length > 0 && rules.every((r) => r.ok);
   const submit = (e: FormEvent) => { e.preventDefault(); if (valid) change.mutate(); };
@@ -50,6 +52,10 @@ export default function SettingsPage() {
         <form onSubmit={submit} className="space-y-3">
           <Field label="Mot de passe actuel"><PasswordInput autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
           <Field label="Nouveau mot de passe"><PasswordInput autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+          <Field label="Retapez le nouveau mot de passe" hint={again.length > 0 && again !== next ? undefined : 'Pour être sûr de ne pas avoir fait de faute de frappe.'}>
+            <PasswordInput autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} aria-invalid={again.length > 0 && again !== next} />
+          </Field>
+          {again.length > 0 && again !== next && <p role="alert" className="-mt-1 text-xs text-danger">Les deux mots de passe ne sont pas identiques.</p>}
           <ul className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2" aria-label="Règles du mot de passe">
             {rules.map((r) => <li key={r.label} className={`flex items-center gap-1.5 ${r.ok ? 'text-ok' : 'text-muted'}`}>{r.ok ? <Check className="size-3.5" aria-hidden /> : <X className="size-3.5" aria-hidden />}{r.label}</li>)}
           </ul>

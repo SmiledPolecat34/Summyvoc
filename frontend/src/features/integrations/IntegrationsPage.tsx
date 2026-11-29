@@ -1,3 +1,4 @@
+import { NotionImportPanel } from './NotionImportPanel';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -88,6 +89,7 @@ export default function IntegrationsPage() {
               </div>
             )}
           </section>
+          <NotionImportPanel />
           <section>
             <div className="mb-3 flex items-center gap-2"><h2 className="font-semibold">NotebookLM</h2><Badge>Export manuel</Badge></div>
             <p className="max-w-xl text-sm text-muted">Google ne propose pas d’API pour les comptes NotebookLM personnels (seule l’édition Enterprise, via Google Cloud, en a une). Summyvoc n’affiche donc aucune fausse connexion : exportez en PDF, Markdown ou TXT depuis l’onglet « Exports » d’un enregistrement, puis ajoutez le fichier comme source dans NotebookLM.</p>

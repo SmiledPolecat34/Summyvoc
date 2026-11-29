@@ -32,6 +32,10 @@ services:
         value: whisper-large-v3-turbo
       - key: GROQ_GENERATION_MODEL
         value: openai/gpt-oss-120b
+      - key: RESEND_API_KEY      # clé API Resend (signalements par e-mail)
+        sync: false
+      - key: REPORT_TO_EMAIL     # adresse qui reçoit les signalements (jamais affichée aux utilisateurs)
+        sync: false
       - key: NOTION_CLIENT_ID
         sync: false
       - key: NOTION_CLIENT_SECRET

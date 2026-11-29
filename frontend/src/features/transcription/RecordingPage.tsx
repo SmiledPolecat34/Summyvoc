@@ -78,7 +78,7 @@ export default function RecordingPage() {
           <button onClick={() => window.confirm('Supprimer définitivement cet enregistrement et tous ses documents ?') && remove.mutate()} aria-label="Supprimer" className="rounded-md p-2 text-muted hover:bg-sunken hover:text-danger"><Trash2 className="size-5" /></button>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-sm text-muted">
-          <span>{fmtDate(r.createdAt)}</span><span>{fmtLength(r)}</span><span>{SOURCE[r.source] ?? r.source}</span>
+          <span>{fmtDate(r.createdAt)}</span><span>{fmtLength(r)}</span><span>{r.source === 'DOCUMENT' && r.metadata.origin === 'notion' ? 'Page Notion' : SOURCE[r.source] ?? r.source}</span>
           {r.language && <span className="uppercase">{r.language}</span>}
           <StatusBadge status={r.status} />
           {notion.map((e) => <a key={e.contentKind} href={e.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline"><ExternalLink className="size-3.5" />Ouvrir dans Notion ({e.contentKind})</a>)}
