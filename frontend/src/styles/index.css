@@ -59,6 +59,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); 
 
 /* Tout ce qui est cliquable montre une main (Tailwind v4 laisse la flèche sur les boutons) ; désactivé = interdit. */
 button, [role="button"], [role="tab"], summary, select, a[href], input[type="checkbox"], input[type="radio"], input[type="file"], input[type="range"], label:has(input[type="checkbox"]), label:has(input[type="radio"]) { cursor: pointer; }
+button *, a[href] *, summary * { cursor: inherit; } /* icône / texte dans un bouton : même curseur que le bouton */
 button:disabled, [role="button"][aria-disabled="true"], input:disabled, select:disabled, label:has(input:disabled) { cursor: not-allowed; }
 
 .prose-sv { line-height: 1.65; font-size: 0.95rem; }

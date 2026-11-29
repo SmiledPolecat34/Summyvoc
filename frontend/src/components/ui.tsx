@@ -16,7 +16,7 @@ export function Button({ variant = 'secondary', loading, size = 'md', className,
     <button
       {...p}
       disabled={disabled || loading}
-      className={cx('inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50', size === 'sm' ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5 text-sm', v, className)}
+      className={cx('inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50', size === 'sm' ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5 text-sm', v, className)}
     >
       {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
       {children}
