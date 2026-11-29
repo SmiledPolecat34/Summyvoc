@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, extname } from 'node:path';
 import { env } from '../../config/env.js';
 import { HttpError, logUsage } from '../../shared/core.js';
 import {
   acquire, estimateTokens, generationModels, jitter, jitterUp, markUnavailable, parseTryAgain, QuotaDeferred, recordHeaders,
   recordRateLimit, transcriptionModels, type Lease, type Need,
 } from '../ai/limiter.js';
+import { cleanSegments, type RawSegment } from './quality.js';
 
 const BASE = env.GROQ_BASE_URL;
 
@@ -36,6 +37,8 @@ export interface WhisperSegment {
   end: number;
   text: string;
 }
+
+const MIME: Record<string, string> = { '.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
 
 function requireKey(): string {
   if (!env.GROQ_API_KEY) throw new HttpError(503, 'Le service d’IA n’est pas configuré sur ce serveur (clé API manquante). Contactez l’administrateur.', 'AI_NOT_CONFIGURED');
@@ -219,6 +222,10 @@ export async function transcribeFile(opts: {
   path: string;
   language?: string | null;
   durationSec: number;
+  /** Vocabulaire + contexte du morceau précédent (voir quality.ts). */
+  prompt?: string;
+  /** Essaie d'abord le modèle le plus précis (les autres restent en secours). */
+  highQuality?: boolean;
 }): Promise<{ segments: WhisperSegment[]; language: string; model: string }> {
   const key = requireKey();
   const lang = toIsoLanguage(opts.language);
@@ -226,25 +233,28 @@ export async function transcribeFile(opts: {
   if (opts.durationSec < 0.5) return { segments: [], language: lang ?? '', model: '' };
   const bytes = await readFile(opts.path);
   const { res, lease } = await callModel({
-    candidates: transcriptionModels(),
+    candidates: opts.highQuality ? [...transcriptionModels().slice(1), ...transcriptionModels().slice(0, 1)] : transcriptionModels(),
     need: { audioSeconds: Math.max(10, Math.ceil(opts.durationSec)) }, // the provider bills at least 10 s per request
     send: (model) => {
       const form = new FormData();
-      form.append('file', new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' }), basename(opts.path));
+      form.append('file', new Blob([new Uint8Array(bytes)], { type: MIME[extname(opts.path).toLowerCase()] ?? 'audio/mpeg' }), basename(opts.path));
       form.append('model', model);
       form.append('response_format', 'verbose_json');
       form.append('timestamp_granularities[]', 'segment');
       form.append('temperature', '0');
       if (lang) form.append('language', lang);
+      if (opts.prompt) form.append('prompt', opts.prompt);
       return fetch(`${BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
     },
   });
   try {
     if (!res.ok) throw await aiError(res, 'Transcription impossible');
-    const data = (await res.json()) as { language?: string; segments?: WhisperSegment[]; text?: string };
+    const data = (await res.json()) as { language?: string; segments?: RawSegment[]; text?: string };
     await logUsage({ userId: opts.userId, kind: 'transcription', model: lease.model, audioSeconds: Math.max(10, opts.durationSec) });
-    const segments = (data.segments ?? (data.text ? [{ start: 0, end: opts.durationSec, text: data.text }] : []))
-      .map((s) => ({ start: s.start, end: s.end, text: s.text.trim() }))
+    const raw: RawSegment[] = (data.segments ?? (data.text ? [{ start: 0, end: opts.durationSec, text: data.text }] : []))
+      .map((s) => ({ ...s, text: s.text.trim() }));
+    const segments = cleanSegments(raw, opts.prompt)
+      .map((s) => ({ start: s.start, end: s.end, text: s.text }))
       .filter((s) => s.text.length > 0);
     return { segments, language: toIsoLanguage(data.language) ?? lang ?? '', model: lease.model };
   } finally {

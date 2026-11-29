@@ -129,6 +129,10 @@ model Recording {
   tags        String[]        @default([])
   metadata    Json            @default("{}")
   searchText  String          @default("")
+  /// Vocabulaire attendu (noms, jargon, sigles), envoyé à Whisper pour améliorer la reconnaissance.
+  glossary    String          @default("")
+  /// Utilise le modèle le plus précis en premier (plus lent, plus de quota).
+  highQuality Boolean         @default(false)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 

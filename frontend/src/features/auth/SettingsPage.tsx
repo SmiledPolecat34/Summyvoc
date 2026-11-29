@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useTheme, useToast } from '../../hooks/core';
-import { Button, Dialog, Field, Input, PageHeader, Select } from '../../components/ui';
+import { Button, Dialog, Field, PageHeader, Select, PasswordInput } from '../../components/ui';
 
 export default function SettingsPage() {
   const { me, refresh, logout } = useAuth();
@@ -39,8 +39,8 @@ export default function SettingsPage() {
       <section className="mb-10">
         <h2 className="mb-3 font-semibold">Mot de passe</h2>
         <form onSubmit={submit} className="space-y-3">
-          <Field label="Mot de passe actuel"><Input type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
-          <Field label="Nouveau mot de passe" hint="12 caractères minimum, avec majuscule, minuscule et chiffre."><Input type="password" autoComplete="new-password" required minLength={12} value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+          <Field label="Mot de passe actuel"><PasswordInput autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
+          <Field label="Nouveau mot de passe" hint="12 caractères minimum, avec majuscule, minuscule et chiffre."><PasswordInput autoComplete="new-password" required minLength={12} value={next} onChange={(e) => setNext(e.target.value)} /></Field>
           <Button type="submit" variant="primary" loading={change.isPending}>Modifier</Button>
         </form>
       </section>
@@ -67,7 +67,7 @@ export default function SettingsPage() {
 
       <Dialog open={danger !== null} onClose={() => setDanger(null)} title={danger === 'purge' ? 'Supprimer toutes mes données' : 'Supprimer mon compte'}>
         <p className="mb-3 text-sm">{danger === 'purge' ? 'Enregistrements, transcriptions, documents, quiz, flashcards, conversations et intégrations seront supprimés définitivement. Votre compte est conservé.' : 'Votre compte et toutes vos données seront supprimés définitivement.'} Cette action est irréversible.</p>
-        <Field label="Confirmez avec votre mot de passe"><Input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} autoComplete="current-password" /></Field>
+        <Field label="Confirmez avec votre mot de passe"><PasswordInput value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} autoComplete="current-password" /></Field>
         <div className="mt-4 flex justify-end gap-2"><Button onClick={() => setDanger(null)}>Annuler</Button><Button variant="danger" disabled={!confirmPw} loading={erase.isPending} onClick={() => erase.mutate()}>Supprimer définitivement</Button></div>
       </Dialog>
     </div>

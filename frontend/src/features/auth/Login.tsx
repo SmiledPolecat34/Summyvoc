@@ -3,7 +3,7 @@ import { Link, Navigate } from 'react-router-dom';
 import { Mic } from 'lucide-react';
 import { useAuth, errMsg } from '../../hooks/core';
 import { api } from '../../services/api';
-import { Button, Field, Input } from '../../components/ui';
+import { Button, Field, Input, PasswordInput } from '../../components/ui';
 
 export default function Login() {
   const { me, loading, refresh } = useAuth();
@@ -39,7 +39,7 @@ export default function Login() {
           <p className="mt-1 text-sm text-muted">Espace privé. Les comptes sont créés par un administrateur.</p>
         </div>
         <Field label="Adresse e-mail"><Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></Field>
-        <Field label="Mot de passe"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        <Field label="Mot de passe"><PasswordInput autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <Button type="submit" variant="primary" loading={busy} className="w-full">Se connecter</Button>
         <p className="pt-2 text-center text-xs text-muted"><Link to="/legal/privacy" className="hover:text-ink hover:underline">Confidentialité</Link> · <Link to="/legal/terms" className="hover:text-ink hover:underline">Conditions</Link> · <Link to="/legal/cookies" className="hover:text-ink hover:underline">Cookies</Link></p>

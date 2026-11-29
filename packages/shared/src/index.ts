@@ -55,6 +55,8 @@ export const createRecordingSchema = z.object({
   source: z.enum(RECORDING_SOURCES).default('MICROPHONE'),
   language: z.string().min(2).max(10).optional(),
   folderId: z.string().optional(),
+  glossary: z.string().max(2000).optional(),
+  highQuality: z.boolean().optional(),
 });
 
 export const updateRecordingSchema = z.object({

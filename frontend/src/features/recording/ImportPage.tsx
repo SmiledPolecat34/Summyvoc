@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, FileAudio, RefreshCw, UploadCloud, X } from 
 import { ACCEPTED_AUDIO_EXTENSIONS } from '@summyvoc/shared';
 import { api } from '../../services/api';
 import { cancelUpload, uploadResumable, type UploadConfig } from './chunkedUpload';
+import { TranscriptionOptions, useTranscriptionOptions } from './TranscriptionOptions';
 import type { Folder } from '../../services/types';
 import { errMsg } from '../../hooks/core';
 import { Button, Field, PageHeader, Progress, Select } from '../../components/ui';
@@ -17,6 +18,7 @@ export default function ImportPage() {
   const [drag, setDrag] = useState(false);
   const [language, setLanguage] = useState('');
   const [folderId, setFolderId] = useState('');
+  const tOpts = useTranscriptionOptions();
   const input = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   const folders = useQuery({ queryKey: ['folders'], queryFn: () => api<{ folders: Folder[] }>('/folders') });
@@ -46,7 +48,7 @@ export default function ImportPage() {
       patch(it.id, { state: 'up', error: undefined, note: undefined });
       try {
         const r = await uploadResumable(it.file, {
-          language, folderId, signal: ctl.signal,
+          language, folderId, glossary: tOpts.glossary, highQuality: tOpts.highQuality, signal: ctl.signal,
           onProgress: (pct) => patch(it.id, { pct, note: undefined }),
           onRetry: (n, wait) => patch(it.id, { note: `Connexion interrompue : nouvelle tentative dans ${wait} s (essai ${n})… L’envoi reprendra là où il s’est arrêté.` }),
         });
@@ -83,6 +85,7 @@ export default function ImportPage() {
         <Field label="Langue du contenu"><Select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy}><option value="">Détection automatique</option><option value="fr">Français</option><option value="en">Anglais</option><option value="es">Espagnol</option><option value="de">Allemand</option><option value="it">Italien</option></Select></Field>
         <Field label="Dossier de destination"><Select value={folderId} onChange={(e) => setFolderId(e.target.value)} disabled={busy}><option value="">Aucun</option>{folders.data?.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></Field>
       </div>
+      <TranscriptionOptions {...tOpts} disabled={busy} />
       {items.filter((i) => i.state === 'error' && !i.fatal).length > 1 && (
         <div className="mt-6"><Button variant="primary" disabled={busy} onClick={() => void run(items.filter((i) => i.state === 'error' && !i.fatal))}><RefreshCw className="size-4" />Tout relancer ({items.filter((i) => i.state === 'error' && !i.fatal).length})</Button></div>
       )}

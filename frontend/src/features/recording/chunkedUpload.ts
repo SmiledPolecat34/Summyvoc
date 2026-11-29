@@ -6,6 +6,8 @@ interface UploadState { id: string; received: number; size: number; chunkBytes: 
 export interface UploadOptions {
   language?: string;
   folderId?: string;
+  glossary?: string;
+  highQuality?: boolean;
   onProgress: (pct: number, receivedBytes: number) => void;
   /** Called while the connection is down / the server is unreachable and an automatic retry is scheduled. */
   onRetry?: (attempt: number, waitSec: number) => void;
@@ -52,7 +54,7 @@ export async function uploadResumable(file: File, opts: UploadOptions): Promise<
         store.del(key); // expired, finished or deleted on the server: start over
       }
     }
-    const created = await api<UploadState>('/recordings/uploads', { body: { name: file.name, size: file.size, language: opts.language || undefined, folderId: opts.folderId || undefined } });
+    const created = await api<UploadState>('/recordings/uploads', { body: { name: file.name, size: file.size, language: opts.language || undefined, folderId: opts.folderId || undefined, glossary: opts.glossary || undefined, highQuality: opts.highQuality || undefined } });
     store.set(key, created.id);
     return created;
   };

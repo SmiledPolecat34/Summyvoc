@@ -8,6 +8,7 @@ import { assertQuota, logger, prisma } from '../../shared/core.js';
 import { PermanentError, registerHandler } from '../jobs/queue.js';
 import { extractAndSplit, probeDuration } from './ffmpeg.js';
 import { transcribeFile } from './groq.js';
+import { buildPrompt } from './quality.js';
 
 const ROOT = join(env.TMP_DIR ?? tmpdir(), 'summyvoc');
 
@@ -67,7 +68,10 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
     if (i < prevDone) continue;
     await ctx.progress((i / parts.length) * 95, { donePieces: i, totalPieces: parts.length, step: `Transcription du morceau ${i + 1} sur ${parts.length}` });
     const dur = await probeDuration(part.path);
-    const { segments, language: detected } = await transcribeFile({ userId: job.userId, path: part.path, language, durationSec: dur });
+    // Fin du morceau précédent : donne à Whisper le contexte (noms, ponctuation) pour une transcription continue.
+    const before = i === 0 ? [] : await prisma.transcriptSegment.findMany({ where: { recordingId, startSec: { lt: part.offsetSec } }, orderBy: { position: 'desc' }, take: 3, select: { text: true } });
+    const prompt = buildPrompt(rec.glossary, before.reverse().map((b) => b.text).join(' '));
+    const { segments, language: detected } = await transcribeFile({ userId: job.userId, path: part.path, language, durationSec: dur, prompt, highQuality: rec.highQuality });
     if (!language && detected) language = detected;
 
     // Idempotent write for this piece: wipe anything at/after its offset, then re-insert.
