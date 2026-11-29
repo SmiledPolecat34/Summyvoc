@@ -1,0 +1,44 @@
+# Render Blueprint: one free Web Service (Docker) serving API + compiled frontend.
+# The database is Neon (external, free). Secrets marked `sync: false` are asked at creation time.
+services:
+  - type: web
+    name: summyvoc
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL        # Neon *pooled* connection string (host contains "-pooler")
+        sync: false
+      - key: DIRECT_URL          # Neon *direct* connection string (used by `prisma migrate deploy`)
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ENCRYPTION_KEY      # exactly 64 hex chars: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+        sync: false
+      - key: APP_URL             # e.g. https://summyvoc.onrender.com
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD      # 12+ chars; only used if no admin exists yet; remove it afterwards
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_TRANSCRIPTION_MODEL
+        value: whisper-large-v3-turbo
+      - key: GROQ_GENERATION_MODEL
+        value: openai/gpt-oss-120b
+      - key: NOTION_CLIENT_ID
+        sync: false
+      - key: NOTION_CLIENT_SECRET
+        sync: false
+      - key: NOTION_REDIRECT_URI # https://<your-app>.onrender.com/api/integrations/notion/callback
+        sync: false
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "100"
+      - key: MAX_CONCURRENT_JOBS
+        value: "1"

@@ -1,0 +1,52 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+const hex32 = z.string().regex(/^[0-9a-fA-F]{64}$/, '64 caractères hexadécimaux requis (32 octets)');
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().default(3000),
+  APP_URL: z.string().url().default('http://localhost:5173'),
+  DATABASE_URL: z.string().min(1),
+  DIRECT_URL: z.string().optional(),
+  SESSION_SECRET: z.string().min(32, 'SESSION_SECRET: 32 caractères minimum'),
+  ENCRYPTION_KEY: hex32,
+  ADMIN_EMAIL: z.string().email().optional().or(z.literal('')),
+  ADMIN_PASSWORD: z.string().optional(),
+  GROQ_API_KEY: z.string().optional(),
+  /** Override only for tests (fake Groq server). */
+  GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
+  /** Max characters of source text per AI request. Free tiers cap tokens/request (~8k): keep the default unless your plan allows more. */
+  AI_MAX_INPUT_CHARS: z.coerce.number().int().min(2000).max(200000).default(9000),
+  /** Comma-separated models tried when the primary model's quota window is exhausted (each model has its own quota). */
+  GROQ_TRANSCRIPTION_FALLBACKS: z.string().default('whisper-large-v3'),
+  GROQ_GENERATION_FALLBACKS: z.string().default('openai/gpt-oss-20b'),
+  /** Fraction of each provider limit we allow ourselves to use (safety margin). */
+  AI_LIMIT_MARGIN: z.coerce.number().min(0.3).max(1).default(0.85),
+  /** Optional JSON overriding per-model limits, e.g. {"openai/gpt-oss-120b":{"tpm":30000}} */
+  GROQ_LIMITS_JSON: z.string().optional(),
+  /** Audio is cut into pieces of this length (3-5 min keeps requests small and gives fine-grained resume). */
+  AUDIO_SEGMENT_SECONDS: z.coerce.number().int().min(60).max(600).default(240),
+  GROQ_TRANSCRIPTION_MODEL: z.string().default('whisper-large-v3-turbo'),
+  GROQ_GENERATION_MODEL: z.string().default('openai/gpt-oss-120b'),
+  NOTION_CLIENT_ID: z.string().optional(),
+  NOTION_CLIENT_SECRET: z.string().optional(),
+  NOTION_REDIRECT_URI: z.string().optional(),
+  MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(2000).default(200),
+  MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(8).default(2),
+  DEFAULT_DAILY_AUDIO_MINUTES: z.coerce.number().int().default(120),
+  DEFAULT_DAILY_LLM_REQUESTS: z.coerce.number().int().default(200),
+  TMP_DIR: z.string().optional(),
+});
+
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+  // Fail fast with a clear message; never print values.
+  console.error(`Configuration invalide :\n${issues}`);
+  process.exit(1);
+}
+
+export const env = parsed.data;
+export const isProd = env.NODE_ENV === 'production';
+export const isTest = env.NODE_ENV === 'test';

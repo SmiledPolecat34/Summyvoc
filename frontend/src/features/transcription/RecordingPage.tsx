@@ -1,0 +1,184 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { BookOpen, Download, FileText, GraduationCap, History, LayoutList, MessageSquare, Star, Trash2, ListChecks, Layers, ExternalLink, AlertTriangle } from 'lucide-react';
+import { api } from '../../services/api';
+import type { DocSummary, ExternalExport, Folder, Job, Recording } from '../../services/types';
+import { errMsg, fmtDate, fmtDuration, fmtHour, fmtIn, useToast } from '../../hooks/core';
+import { Badge, Button, Input, Progress, Select, Skeleton, StatusBadge, Tabs } from '../../components/ui';
+import { TranscriptTab } from './TranscriptTab';
+import { DocumentTab } from '../documents/DocumentTab';
+import { VersionsTab } from '../documents/VersionsTab';
+import { QuizTab } from '../quizzes/QuizTab';
+import { FlashcardsTab } from '../flashcards/FlashcardsTab';
+import { ChatPanel } from '../chat/ChatPanel';
+import { ExportsTab } from '../exports/ExportsTab';
+
+type Tab = 'overview' | 'transcript' | 'summary' | 'study' | 'quiz' | 'flashcards' | 'chat' | 'versions' | 'exports';
+interface Detail { recording: Recording; documents: DocSummary[]; jobs: Job[]; exports: ExternalExport[]; folder: Folder | null }
+
+const SOURCE: Record<string, string> = { MICROPHONE: 'Microphone', SYSTEM: 'Audio système', TAB: 'Onglet', MIC_SYSTEM: 'Micro + système', IMPORT: 'Import de fichier' };
+
+export default function RecordingPage() {
+  const { id = '' } = useParams();
+  const [sp, setSp] = useSearchParams();
+  const tab = (sp.get('tab') as Tab) || 'overview';
+  const setTab = (t: Tab) => setSp({ tab: t }, { replace: true });
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const toast = useToast();
+  const [tagInput, setTagInput] = useState('');
+
+  const q = useQuery({
+    queryKey: ['recording', id],
+    queryFn: () => api<Detail>(`/recordings/${id}`),
+    refetchInterval: (s) => (['PROCESSING', 'UPLOADED', 'QUOTA_WAIT'].includes(s.state.data?.recording.status ?? '') ? 2500 : false),
+  });
+  const folders = useQuery({ queryKey: ['folders'], queryFn: () => api<{ folders: Folder[] }>('/folders') });
+  const update = useMutation({
+    mutationFn: (body: Partial<Recording>) => api(`/recordings/${id}`, { method: 'PATCH', body }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['recording', id] }); void qc.invalidateQueries({ queryKey: ['recordings'] }); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/recordings/${id}`, { method: 'DELETE' }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['recordings'] }); nav('/recordings'); },
+  });
+
+  if (q.isLoading) return <div className="space-y-3"><Skeleton className="h-8 w-80" /><Skeleton className="h-64 w-full" /></div>;
+  if (q.isError || !q.data) return <p role="alert" className="text-danger">{errMsg(q.error)}</p>;
+  const { recording: r, documents, jobs, exports } = q.data;
+  const done = r.status === 'COMPLETED';
+  const activeJob = jobs.find((j) => j.status === 'RUNNING' || j.status === 'QUEUED');
+  const notion = exports.filter((e) => e.provider === 'notion');
+
+  const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+    { id: 'overview', label: 'Vue d’ensemble', icon: <LayoutList className="size-4" /> },
+    { id: 'transcript', label: 'Transcription', icon: <FileText className="size-4" /> },
+    { id: 'summary', label: 'Compte rendu', icon: <BookOpen className="size-4" /> },
+    { id: 'study', label: 'Fiche', icon: <GraduationCap className="size-4" /> },
+    { id: 'quiz', label: 'Quiz', icon: <ListChecks className="size-4" /> },
+    { id: 'flashcards', label: 'Flashcards', icon: <Layers className="size-4" /> },
+    { id: 'chat', label: 'Chat IA', icon: <MessageSquare className="size-4" /> },
+    { id: 'versions', label: 'Versions', icon: <History className="size-4" /> },
+    { id: 'exports', label: 'Exports', icon: <Download className="size-4" /> },
+  ];
+
+  return (
+    <>
+      <header className="mb-5">
+        <div className="flex items-start gap-2">
+          <input
+            defaultValue={r.title} key={r.title} aria-label="Titre" maxLength={200}
+            onBlur={(e) => e.target.value.trim() && e.target.value !== r.title && update.mutate({ title: e.target.value.trim() })}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            className="min-w-0 flex-1 rounded-md bg-transparent px-1 py-0.5 text-xl font-semibold tracking-tight hover:bg-sunken focus:bg-sunken"
+          />
+          <button onClick={() => update.mutate({ favorite: !r.favorite })} aria-label={r.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-pressed={r.favorite} className="rounded-md p-2 text-muted hover:bg-sunken"><Star className={`size-5 ${r.favorite ? 'fill-current text-warn' : ''}`} /></button>
+          <button onClick={() => window.confirm('Supprimer définitivement cet enregistrement et tous ses documents ?') && remove.mutate()} aria-label="Supprimer" className="rounded-md p-2 text-muted hover:bg-sunken hover:text-danger"><Trash2 className="size-5" /></button>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-sm text-muted">
+          <span>{fmtDate(r.createdAt)}</span><span>{fmtDuration(r.durationSec)}</span><span>{SOURCE[r.source] ?? r.source}</span>
+          {r.language && <span className="uppercase">{r.language}</span>}
+          <StatusBadge status={r.status} />
+          {notion.map((e) => <a key={e.contentKind} href={e.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline"><ExternalLink className="size-3.5" />Ouvrir dans Notion ({e.contentKind})</a>)}
+        </div>
+      </header>
+
+      {(r.status === 'PROCESSING' || r.status === 'UPLOADED') && (
+        <div className="mb-5 rounded-lg border border-line bg-surface p-4" role="status">
+          <p className="mb-2 text-sm font-medium">Transcription en cours…</p>
+          <Progress value={activeJob?.progress ?? 3} label="Progression de la transcription" />
+          <p className="mt-2 text-xs text-muted">Le texte apparaît par tranches de 10 minutes. Vous pouvez quitter cette page.</p>
+        </div>
+      )}
+      {r.status === 'QUOTA_WAIT' && <QuotaBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
+      {r.status === 'FAILED' && <FailedBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
+
+      <div data-tour="rec-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
+      <div className="pt-6">
+        {tab === 'overview' && (
+          <div className="grid gap-8 md:grid-cols-[1fr_16rem]">
+            <div className="space-y-5 text-sm">
+              <p className="text-muted">{done ? 'Générez un compte rendu, une fiche, un quiz ou discutez avec le contenu depuis les onglets ci-dessus.' : 'Les outils IA sont disponibles dès que la transcription est terminée.'}</p>
+              <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+                {[['Compte rendu', 'summary', documents.find((d) => d.type === 'SUMMARY')], ['Fiche de révision', 'study', documents.find((d) => d.type === 'STUDY_SHEET')]].map(([label, t, d]) => (
+                  <li key={String(t)}><button onClick={() => setTab(t as Tab)} className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-sunken"><span>{String(label)}</span>{d ? <Badge tone="ok">v{(d as DocSummary).version}{(d as DocSummary).userEdited ? ' · modifié' : ''}</Badge> : <Badge>Non généré</Badge>}</button></li>
+                ))}
+              </ul>
+            </div>
+            <aside className="space-y-4 text-sm">
+              <label className="block"><span className="mb-1 block text-xs font-medium text-muted">Dossier</span>
+                <Select value={r.folderId ?? ''} onChange={(e) => update.mutate({ folderId: e.target.value || null })}><option value="">Aucun</option>{folders.data?.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></label>
+              <div><span className="mb-1 block text-xs font-medium text-muted">Tags</span>
+                <div className="mb-2 flex flex-wrap gap-1.5">{r.tags.map((t) => <button key={t} onClick={() => update.mutate({ tags: r.tags.filter((x) => x !== t) })} className="rounded-md bg-sunken px-2 py-0.5 text-xs hover:line-through" aria-label={`Retirer le tag ${t}`}>#{t}</button>)}</div>
+                <Input value={tagInput} onChange={(e) => setTagInput(e.target.value)} placeholder="Ajouter un tag…" maxLength={40} onKeyDown={(e) => { if (e.key === 'Enter' && tagInput.trim()) { update.mutate({ tags: [...new Set([...r.tags, tagInput.trim().toLowerCase()])] }); setTagInput(''); } }} /></div>
+            </aside>
+          </div>
+        )}
+        {tab === 'transcript' && <TranscriptTab recordingId={id} ready={done} startAt={Number(sp.get('t') ?? 0) || undefined} />}
+        {tab === 'summary' && <DocumentTab recordingId={id} type="SUMMARY" ready={done} />}
+        {tab === 'study' && <DocumentTab recordingId={id} type="STUDY_SHEET" ready={done} />}
+        {tab === 'quiz' && <QuizTab recordingId={id} ready={done} />}
+        {tab === 'flashcards' && <FlashcardsTab recordingId={id} ready={done} />}
+        {tab === 'chat' && <ChatPanel recordingIds={[id]} disabled={!done} />}
+        {tab === 'versions' && <VersionsTab recordingId={id} />}
+        {tab === 'exports' && <ExportsTab recordingId={id} title={r.title} ready={done} />}
+      </div>
+    </>
+  );
+}
+
+function QuotaBanner({ r, onDone }: { r: Recording; onDone: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const resume = async () => {
+    setBusy(true);
+    try { await api(`/recordings/${r.id}/retry`, { method: 'POST' }); onDone(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
+  const at = r.metadata.resumeAt;
+  return (
+    <div role="status" className="mb-5 rounded-lg border border-warn/40 bg-warn/5 p-4 text-sm">
+      <p className="font-medium text-warn">Quota du service d’IA atteint : transcription en pause</p>
+      <p className="mt-1 text-muted">
+        Reprise automatique {at ? `${fmtIn(at)} (vers ${fmtHour(at)})` : 'dès que le quota se libère'}{r.metadata.quotaReason ? ` — limite : ${r.metadata.quotaReason}` : ''}.
+        Les morceaux déjà transcrits sont conservés ; seul le reste sera traité. Vous pouvez fermer cette page, mais laissez l’application ouverte dans un onglet.
+      </p>
+      <Button size="sm" className="mt-3" loading={busy} onClick={() => void resume()}>Reprendre maintenant</Button>
+    </div>
+  );
+}
+
+function FailedBanner({ r, onDone }: { r: Recording; onDone: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    try { await api(`/recordings/${r.id}/retry`, { method: 'POST' }); onDone(); } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
+  const reimport = async (file: File) => {
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      await api(`/recordings/${r.id}/reimport`, { form });
+      onDone();
+    } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <div role="alert" className="mb-5 flex gap-3 rounded-lg border border-danger/40 bg-danger/5 p-4 text-sm">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" />
+      <div className="flex-1">
+        <p className="font-medium text-danger">La transcription a échoué (échec définitif)</p>
+        <p className="mt-1 text-muted">{r.metadata.error ?? 'Erreur inconnue.'}</p>
+        {!r.metadata.needsReimport && <Button size="sm" className="mt-3" loading={busy} onClick={() => void retry()}>Relancer la transcription</Button>}
+        {r.metadata.needsReimport && (
+          <label className="mt-3 inline-block">
+            <input type="file" hidden onChange={(e) => e.target.files?.[0] && void reimport(e.target.files[0])} />
+            <span className={`inline-flex h-8 cursor-pointer items-center rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-sunken ${busy ? 'opacity-50' : ''}`}>Réimporter le fichier audio</span>
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}
