@@ -4,7 +4,9 @@ import { z } from 'zod';
 export const CONSENT_VERSION = '2026-11-28';
 
 export const ROLES = ['ADMIN', 'USER'] as const;
-export const RECORDING_SOURCES = ['MICROPHONE', 'SYSTEM', 'TAB', 'MIC_SYSTEM', 'IMPORT'] as const;
+export const RECORDING_SOURCES = ['MICROPHONE', 'SYSTEM', 'TAB', 'MIC_SYSTEM', 'IMPORT', 'DOCUMENT'] as const;
+/** Documents importables comme source d'étude (le texte est extrait, pas d'audio). */
+export const ACCEPTED_DOCUMENT_EXTENSIONS = ['pdf'] as const;
 export const ACCEPTED_AUDIO_EXTENSIONS = [
   'wav', 'mp4', 'mp3', 'm4a', 'webm', 'ogg', 'flac', 'aac', 'mov',
 ] as const;
@@ -171,6 +173,11 @@ export function normalizeForSearch(input: string): string {
     out += base.toLowerCase().length === 1 ? base.toLowerCase() : base;
   }
   return out;
+}
+
+/** Repère dans la source : « p. 12 » pour un document (startSec = numéro de page), horodatage pour un enregistrement. */
+export function formatPosition(sec: number, isDoc: boolean): string {
+  return isDoc ? `p. ${Math.max(1, Math.round(sec))}` : formatTimestamp(sec);
 }
 
 export function formatTimestamp(sec: number, withMs = false): string {

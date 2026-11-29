@@ -55,8 +55,8 @@ export default function IntegrationsPage() {
                   <p className="text-muted">Notion n’est pas encore activé sur ce serveur. Cette étape se fait <strong className="text-ink">une seule fois</strong>, par l’administrateur ; ensuite chaque utilisateur se connecte en un clic (la connexion Notion peut se faire avec « Continuer avec Google »).</p>
                   <ol className="list-decimal space-y-1.5 pl-5 text-muted">
                     <li>Sur <a className="text-accent underline" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">notion.so/profile/integrations</a> : « Nouvelle intégration », type <strong className="text-ink">Public</strong>.</li>
-                    <li>Dans « Redirect URIs », collez : <code className="break-all rounded bg-sunken px-1.5 py-0.5 text-ink">{q.data?.available.notion.redirectUri}</code></li>
-                    <li>Copiez « OAuth client ID » et « OAuth client secret » dans les variables <code>NOTION_CLIENT_ID</code> et <code>NOTION_CLIENT_SECRET</code> du serveur, et mettez l’URI ci-dessus dans <code>NOTION_REDIRECT_URI</code>.</li>
+                    <li>Dans « Redirect URIs », collez l’adresse ci-dessous (elle suit le site où vous êtes : localhost en développement, l’URL du site en production ; ajoutez-les toutes les deux si besoin) : <code className="break-all rounded bg-sunken px-1.5 py-0.5 text-ink">{q.data?.available.notion.redirectUri}</code></li>
+                    <li>Copiez « OAuth client ID » et « OAuth client secret » dans les variables <code>NOTION_CLIENT_ID</code> et <code>NOTION_CLIENT_SECRET</code> du serveur. L’URI de redirection se règle toute seule, rien d’autre à configurer.</li>
                     <li>Redémarrez le serveur : le bouton « Connecter Notion » apparaît ici.</li>
                   </ol>
                 </div>

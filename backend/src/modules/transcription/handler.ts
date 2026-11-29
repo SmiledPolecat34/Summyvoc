@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { normalizeForSearch } from '@summyvoc/shared';
 import { env } from '../../config/env.js';
 import { assertQuota, logger, prisma } from '../../shared/core.js';
-import { PermanentError, registerHandler } from '../jobs/queue.js';
+import { PermanentError, registerHandler, type JobContext } from '../jobs/queue.js';
 import { extractAndSplit, probeDuration } from './ffmpeg.js';
+import { extractPdf, NoTextError, TooLargeError } from './document.js';
 import { transcribeFile } from './groq.js';
 import { buildPrompt } from './quality.js';
 
@@ -26,6 +27,34 @@ interface TranscribePayload {
   language?: string | null;
 }
 
+/** Document (PDF) : le texte est extrait et stocké comme segments (repère = numéro de page). Aucune IA, aucun quota audio. */
+async function importPdf(ctx: JobContext, recordingId: string, sourcePath: string) {
+  await prisma.recording.update({ where: { id: recordingId }, data: { status: 'PROCESSING', metadata: {} } });
+  await ctx.progress(5, { step: 'Lecture du document PDF' });
+  let doc;
+  try {
+    doc = await extractPdf(sourcePath);
+  } catch (e) {
+    if (e instanceof NoTextError) throw new PermanentError(e.message, 'NO_TEXT');
+    if (e instanceof TooLargeError) throw new PermanentError(e.message, 'TOO_LARGE');
+    logger.warn({ recordingId, err: (e as Error).message.slice(0, 200) }, 'pdf extraction failed');
+    throw new PermanentError('Ce PDF est illisible, protégé par un mot de passe ou corrompu.', 'BAD_MEDIA');
+  }
+  await ctx.progress(50, { step: `Enregistrement du texte (${doc.pages} page${doc.pages > 1 ? 's' : ''})` });
+  const BATCH = 500;
+  await prisma.$transaction(async (tx) => {
+    await tx.transcriptSegment.deleteMany({ where: { recordingId } }); // idempotent : une relance repart de zéro
+    for (let i = 0; i < doc.passages.length; i += BATCH) {
+      await tx.transcriptSegment.createMany({
+        data: doc.passages.slice(i, i + BATCH).map((p, k) => ({ recordingId, position: i + k, startSec: p.page, endSec: p.page, text: p.text, searchText: normalizeForSearch(p.text) })),
+      });
+    }
+  }, { timeout: 120_000, maxWait: 20_000 });
+  await prisma.recording.update({ where: { id: recordingId }, data: { status: 'COMPLETED', durationSec: 0, metadata: { kind: 'document', pages: doc.pages, passages: doc.passages.length } } });
+  await removeRecordingDir(recordingId); // le PDF n'est pas conservé
+  return { segments: doc.passages.length };
+}
+
 registerHandler('TRANSCRIBE', async (job, ctx) => {
   const recordingId = job.recordingId;
   if (!recordingId) throw new PermanentError('Enregistrement manquant');
@@ -37,6 +66,8 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
     // Render's disk is ephemeral: after a restart the audio can be gone. Say so; do not pretend to resume.
     throw new PermanentError('Le fichier audio temporaire n’existe plus (redémarrage du serveur). Réimportez le fichier pour relancer la transcription.', 'FILE_LOST');
   }
+
+  if (/\.pdf$/i.test(payload.sourcePath)) return importPdf(ctx, recordingId, payload.sourcePath);
 
   await prisma.recording.update({ where: { id: recordingId }, data: { status: 'PROCESSING', metadata: {} } });
   const total = await probeDuration(payload.sourcePath);

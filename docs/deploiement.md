@@ -20,7 +20,7 @@ Coût visé : **0 €/mois**. Les limites ci-dessous ont été relevées le 28/1
 
 1. <https://www.notion.so/profile/integrations> → *New integration* → type **Public**.
 2. *Redirect URI* : `https://<votre-app>.onrender.com/api/integrations/notion/callback` (en local : `http://localhost:5173/api/integrations/notion/callback`).
-3. Copiez *OAuth client ID* → `NOTION_CLIENT_ID` et *OAuth client secret* → `NOTION_CLIENT_SECRET` ; `NOTION_REDIRECT_URI` = l’URI ci-dessus.
+3. Copiez *OAuth client ID* → `NOTION_CLIENT_ID` et *OAuth client secret* → `NOTION_CLIENT_SECRET` ; l’URI de redirection est déduite automatiquement de l’adresse du site (aucune variable à régler ; `NOTION_REDIRECT_URI` n’est utile que pour la forcer).
 4. Une intégration publique peut exiger des champs d’organisation (nom, lien de confidentialité…) dans la fiche Notion. Chaque utilisateur Summyvoc clique ensuite sur « Connecter Notion », choisit les pages partagées, puis sélectionne la destination dans *Intégrations*.
 
 ## 4. Render

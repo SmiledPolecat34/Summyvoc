@@ -124,6 +124,10 @@ export const fmtClock = (s: number) => {
   const m = Math.floor((t % 3600) / 60);
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`;
 };
+/** Repère dans la source : « p. 12 » pour un document (le « temps » d'un segment est sa page), sinon l'horloge. */
+export const fmtPos = (s: number, isDoc?: boolean) => (isDoc ? `p. ${Math.max(1, Math.round(s))}` : fmtClock(s));
+/** Durée d'un enregistrement, ou nombre de pages d'un document. */
+export const fmtLength = (r: { source: string; durationSec: number; metadata?: { pages?: number } }) => (r.source === 'DOCUMENT' ? `${r.metadata?.pages ?? '?'} page${(r.metadata?.pages ?? 2) > 1 ? 's' : ''}` : fmtDuration(r.durationSec));
 /** "dans 4 min", "dans 1 h 05", "imminent" */
 export const fmtIn = (iso: string | null | undefined) => {
   if (!iso) return 'durée indéterminée';

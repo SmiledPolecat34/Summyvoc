@@ -3,12 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Pencil, Search } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Segment } from '../../services/types';
-import { errMsg, fmtClock, useToast } from '../../hooks/core';
+import { errMsg, fmtPos, useToast } from '../../hooks/core';
 import { Button, EmptyState, Input, Skeleton, Textarea } from '../../components/ui';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-export function TranscriptTab({ recordingId, ready, startAt }: { recordingId: string; ready: boolean; startAt?: number }) {
+export function TranscriptTab({ recordingId, ready, startAt, isDoc = false }: { recordingId: string; ready: boolean; startAt?: number; isDoc?: boolean }) {
   const q = useQuery({ queryKey: ['transcript', recordingId], queryFn: () => api<{ segments: Segment[] }>(`/recordings/${recordingId}/transcript`), refetchInterval: ready ? false : 3000 });
   const [find, setFind] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -32,7 +32,7 @@ export function TranscriptTab({ recordingId, ready, startAt }: { recordingId: st
   useEffect(() => { target.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [focusId, q.isSuccess]);
 
   const copy = async () => {
-    const text = segs.map((s) => (timestamps ? `[${fmtClock(s.startSec)}] ${s.text}` : s.text)).join('\n');
+    const text = segs.map((s) => (timestamps ? `[${fmtPos(s.startSec, isDoc)}] ${s.text}` : s.text)).join('\n');
     await navigator.clipboard.writeText(text).then(() => toast('Transcription copiée', 'ok'), () => toast('Copie impossible', 'error'));
   };
 
@@ -57,7 +57,7 @@ export function TranscriptTab({ recordingId, ready, startAt }: { recordingId: st
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative max-w-xs flex-1"><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted" /><Input className="pl-8" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Rechercher dans la transcription" aria-label="Rechercher dans la transcription" /></div>
         {needle.length >= 2 && <span className="text-xs text-muted">{matches} segment(s)</span>}
-        <label className="ml-auto flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={timestamps} onChange={(e) => setTimestamps(e.target.checked)} className="accent-[var(--accent)]" />Horodatages</label>
+        <label className="ml-auto flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={timestamps} onChange={(e) => setTimestamps(e.target.checked)} className="accent-[var(--accent)]" />{isDoc ? 'Pages' : 'Horodatages'}</label>
         <Button size="sm" onClick={() => void copy()}><Copy className="size-3.5" />Copier</Button>
       </div>
       <ol className="space-y-0.5">
@@ -66,7 +66,7 @@ export function TranscriptTab({ recordingId, ready, startAt }: { recordingId: st
           const isTarget = s.id === focusId;
           return (
             <li key={s.id} ref={isTarget ? target : undefined} className={`group flex gap-3 rounded-lg px-2 py-1.5 ${isTarget ? 'bg-accent-soft' : hit ? 'bg-sunken' : 'hover:bg-sunken'}`}>
-              {timestamps && <span className="w-14 shrink-0 pt-0.5 text-right font-mono text-xs text-muted">{fmtClock(s.startSec)}</span>}
+              {timestamps && <span className="w-14 shrink-0 pt-0.5 text-right font-mono text-xs text-muted">{fmtPos(s.startSec, isDoc)}</span>}
               {editing === s.id ? (
                 <div className="flex-1 space-y-2">
                   <Textarea rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus aria-label="Modifier le segment" />

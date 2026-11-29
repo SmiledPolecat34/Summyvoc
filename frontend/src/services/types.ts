@@ -5,7 +5,7 @@ export interface Me { user: User; quota: Quota }
 export type RecStatus = 'DRAFT' | 'RECORDING' | 'UPLOADED' | 'PROCESSING' | 'QUOTA_WAIT' | 'COMPLETED' | 'FAILED';
 export interface Recording {
   id: string; title: string; source: string; language: string | null; durationSec: number; status: RecStatus;
-  favorite: boolean; tags: string[]; folderId: string | null; metadata: { error?: string; needsReimport?: boolean; resumeAt?: string; quotaReason?: string; quotaModel?: string | null }; createdAt: string; updatedAt: string;
+  favorite: boolean; tags: string[]; folderId: string | null; metadata: { pages?: number; error?: string; needsReimport?: boolean; resumeAt?: string; quotaReason?: string; quotaModel?: string | null }; createdAt: string; updatedAt: string;
   documents?: { type: string }[]; jobs?: { progress: number; status: string; runAfter?: string }[];
 }
 export interface Segment { id: string; position: number; startSec: number; endSec: number; text: string; speaker: string | null }
@@ -21,9 +21,9 @@ export interface QuizResult { id: string; correct: boolean; given: unknown; expe
 export interface Flashcard { id: string; recordingId: string; front: string; back: string; box: number; sourceRef: number | null; nextReviewAt: string }
 
 export interface SnippetPart { text: string; match: boolean }
-export interface SearchHit { kind: 'recording' | 'transcript' | 'summary' | 'study' | 'folder'; recordingId?: string; folderId?: string; documentId?: string; title: string; startSec?: number; snippet: SnippetPart[]; date: string; language?: string | null }
+export interface SearchHit { kind: 'recording' | 'transcript' | 'summary' | 'study' | 'folder'; recordingId?: string; folderId?: string; documentId?: string; title: string; startSec?: number; isDoc?: boolean; snippet: SnippetPart[]; date: string; language?: string | null }
 
-export interface ChatSource { ref: string; recordingId: string; title: string; startSec: number; endSec: number; text: string }
+export interface ChatSource { ref: string; recordingId: string; title: string; startSec: number; endSec: number; text: string; isDoc?: boolean }
 export interface ChatMsg { id?: string; role: 'user' | 'assistant'; content: string; sources?: ChatSource[] }
 
 export interface QuotaWindow { key: string; label: string; limit: number; safeLimit: number; used: number; remaining: number; resetsAt: string | null; source: 'estimate' }

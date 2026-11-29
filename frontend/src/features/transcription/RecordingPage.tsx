@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BookOpen, Download, FileText, GraduationCap, History, LayoutList, MessageSquare, Star, Trash2, ListChecks, Layers, ExternalLink, AlertTriangle } from 'lucide-react';
 import { api } from '../../services/api';
 import type { DocSummary, ExternalExport, Folder, Job, Recording } from '../../services/types';
-import { errMsg, fmtDate, fmtDuration, fmtHour, fmtIn, useToast } from '../../hooks/core';
+import { errMsg, fmtDate, fmtDuration, fmtHour, fmtIn, useToast, fmtLength } from '../../hooks/core';
 import { Badge, Button, Input, Progress, Select, Skeleton, StatusBadge, Tabs } from '../../components/ui';
 import { TranscriptTab } from './TranscriptTab';
 import { DocumentTab } from '../documents/DocumentTab';
@@ -17,7 +17,7 @@ import { ExportsTab } from '../exports/ExportsTab';
 type Tab = 'overview' | 'transcript' | 'summary' | 'study' | 'quiz' | 'flashcards' | 'chat' | 'versions' | 'exports';
 interface Detail { recording: Recording; documents: DocSummary[]; jobs: Job[]; exports: ExternalExport[]; folder: Folder | null }
 
-const SOURCE: Record<string, string> = { MICROPHONE: 'Microphone', SYSTEM: 'Audio système', TAB: 'Onglet', MIC_SYSTEM: 'Micro + système', IMPORT: 'Import de fichier' };
+const SOURCE: Record<string, string> = { MICROPHONE: 'Microphone', SYSTEM: 'Audio système', TAB: 'Onglet', MIC_SYSTEM: 'Micro + système', IMPORT: 'Import de fichier', DOCUMENT: 'Document PDF' };
 
 export default function RecordingPage() {
   const { id = '' } = useParams();
@@ -54,7 +54,7 @@ export default function RecordingPage() {
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'Vue d’ensemble', icon: <LayoutList className="size-4" /> },
-    { id: 'transcript', label: 'Transcription', icon: <FileText className="size-4" /> },
+    { id: 'transcript', label: r.source === 'DOCUMENT' ? 'Texte' : 'Transcription', icon: <FileText className="size-4" /> },
     { id: 'summary', label: 'Compte rendu', icon: <BookOpen className="size-4" /> },
     { id: 'study', label: 'Fiche', icon: <GraduationCap className="size-4" /> },
     { id: 'quiz', label: 'Quiz', icon: <ListChecks className="size-4" /> },
@@ -78,7 +78,7 @@ export default function RecordingPage() {
           <button onClick={() => window.confirm('Supprimer définitivement cet enregistrement et tous ses documents ?') && remove.mutate()} aria-label="Supprimer" className="rounded-md p-2 text-muted hover:bg-sunken hover:text-danger"><Trash2 className="size-5" /></button>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-sm text-muted">
-          <span>{fmtDate(r.createdAt)}</span><span>{fmtDuration(r.durationSec)}</span><span>{SOURCE[r.source] ?? r.source}</span>
+          <span>{fmtDate(r.createdAt)}</span><span>{fmtLength(r)}</span><span>{SOURCE[r.source] ?? r.source}</span>
           {r.language && <span className="uppercase">{r.language}</span>}
           <StatusBadge status={r.status} />
           {notion.map((e) => <a key={e.contentKind} href={e.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline"><ExternalLink className="size-3.5" />Ouvrir dans Notion ({e.contentKind})</a>)}
@@ -116,7 +116,7 @@ export default function RecordingPage() {
             </aside>
           </div>
         )}
-        {tab === 'transcript' && <TranscriptTab recordingId={id} ready={done} startAt={Number(sp.get('t') ?? 0) || undefined} />}
+        {tab === 'transcript' && <TranscriptTab recordingId={id} isDoc={r.source === 'DOCUMENT'} ready={done} startAt={Number(sp.get('t') ?? 0) || undefined} />}
         {tab === 'summary' && <DocumentTab recordingId={id} type="SUMMARY" ready={done} />}
         {tab === 'study' && <DocumentTab recordingId={id} type="STUDY_SHEET" ready={done} />}
         {tab === 'quiz' && <QuizTab recordingId={id} ready={done} />}

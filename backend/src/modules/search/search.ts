@@ -70,7 +70,7 @@ const querySchema = z.object({
   limit: z.coerce.number().int().min(1).max(60).default(30),
 });
 
-type Row = { id: string; recordingId: string; title: string; text: string; searchText: string; startSec: number | null; createdAt: Date; language: string | null; rank: number; docType?: string };
+type Row = { id: string; recordingId: string; title: string; text: string; searchText: string; startSec: number | null; createdAt: Date; language: string | null; rank: number; docType?: string; isDoc?: boolean };
 
 searchRouter.get(
   '/search',
@@ -100,12 +100,12 @@ searchRouter.get(
     }
     if (types.has('transcript')) {
       const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
-        SELECT s.id, s."recordingId", r.title, s.text, s."searchText", s."startSec", r."createdAt", r.language,
+        SELECT s.id, s."recordingId", r.title, s.text, s."searchText", s."startSec", r."createdAt", r.language, (r.source = 'DOCUMENT') AS "isDoc",
                ts_rank(to_tsvector('simple', s."searchText"), to_tsquery('simple', ${tsq})) AS rank
         FROM "TranscriptSegment" s JOIN "Recording" r ON r.id = s."recordingId"
         WHERE r."userId" = ${userId} AND to_tsvector('simple', s."searchText") @@ to_tsquery('simple', ${tsq}) ${recFilter}
         ORDER BY ${order} LIMIT ${f.limit}`);
-      for (const r of rows) results.push({ kind: 'transcript', recordingId: r.recordingId, title: r.title, startSec: r.startSec, snippet: makeSnippet(r.text, r.searchText, words), date: r.createdAt, language: r.language, rank: r.rank });
+      for (const r of rows) results.push({ kind: 'transcript', recordingId: r.recordingId, title: r.title, startSec: r.startSec, isDoc: Boolean(r.isDoc), snippet: makeSnippet(r.text, r.searchText, words), date: r.createdAt, language: r.language, rank: r.rank });
     }
     const docTypes = [types.has('summary') ? 'SUMMARY' : null, types.has('study') ? 'STUDY_SHEET' : null].filter((x): x is string => x !== null);
     if (docTypes.length) {

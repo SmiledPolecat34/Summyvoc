@@ -4,7 +4,7 @@ import express, { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import {
-  ACCEPTED_AUDIO_EXTENSIONS, createRecordingSchema, finalizeRecordingSchema, folderSchema,
+  ACCEPTED_AUDIO_EXTENSIONS, ACCEPTED_DOCUMENT_EXTENSIONS, createRecordingSchema, finalizeRecordingSchema, folderSchema,
   normalizeForSearch, updateRecordingSchema,
 } from '@summyvoc/shared';
 import { env } from '../../config/env.js';
@@ -28,6 +28,10 @@ export async function ownedRecording(userId: string, id: string) {
 const recSearchText = (title: string, tags: string[]) => normalizeForSearch([title, ...tags].join(' '));
 
 const MAX_BYTES = env.MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+
+/** Extensions importables : audio/vidéo (transcrits) et documents (texte extrait). */
+const ACCEPTED_EXTENSIONS: readonly string[] = [...ACCEPTED_AUDIO_EXTENSIONS, ...ACCEPTED_DOCUMENT_EXTENSIONS];
+const isDocumentExt = (ext: string) => (ACCEPTED_DOCUMENT_EXTENSIONS as readonly string[]).includes(ext);
 
 /* ----------------------------- list / CRUD ----------------------------- */
 recordingsRouter.get(
@@ -207,7 +211,7 @@ const upload = multer({
   limits: { fileSize: MAX_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => {
     const ext = extname(file.originalname).slice(1).toLowerCase();
-    if (!(ACCEPTED_AUDIO_EXTENSIONS as readonly string[]).includes(ext)) return cb(badRequest(`Format non pris en charge (.${ext}). Formats : ${ACCEPTED_AUDIO_EXTENSIONS.join(', ')}`));
+    if (!ACCEPTED_EXTENSIONS.includes(ext)) return cb(badRequest(`Format non pris en charge (.${ext}). Formats : ${ACCEPTED_EXTENSIONS.join(', ')}`));
     cb(null, true);
   },
 });
@@ -233,7 +237,7 @@ recordingsRouter.post(
       if (body.folderId) await ownedFolder(req.user!.id, body.folderId);
       const title = (body.title ?? file.originalname.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
       const rec = await prisma.recording.create({
-        data: { userId: req.user!.id, title, source: 'IMPORT', language: body.language, folderId: body.folderId, status: 'UPLOADED', searchText: recSearchText(title, []), glossary: cleanGlossary(body.glossary), highQuality: body.highQuality === 'true', metadata: { originalName: file.originalname, bytes: file.size } },
+        data: { userId: req.user!.id, title, source: isDocumentExt(extname(file.originalname).slice(1).toLowerCase()) ? 'DOCUMENT' : 'IMPORT', language: body.language, folderId: body.folderId, status: 'UPLOADED', searchText: recSearchText(title, []), glossary: cleanGlossary(body.glossary), highQuality: body.highQuality === 'true', metadata: { originalName: file.originalname, bytes: file.size } },
       });
       const sourcePath = await adoptFile(rec.id, file);
       const job = await enqueue({ userId: req.user!.id, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath, language: body.language ?? null } });
@@ -268,14 +272,14 @@ recordingsRouter.post(
   h(async (req, res) => {
     const d = parse(z.object({ name: z.string().min(1).max(300), size: z.number().int().positive(), title: z.string().max(200).optional(), language: z.string().min(2).max(10).optional(), folderId: z.string().optional(), glossary: z.string().max(2000).optional(), highQuality: z.boolean().optional() }), req.body);
     const ext = extname(d.name).slice(1).toLowerCase();
-    if (!(ACCEPTED_AUDIO_EXTENSIONS as readonly string[]).includes(ext)) throw badRequest(`Format non pris en charge (.${ext}). Formats : ${ACCEPTED_AUDIO_EXTENSIONS.join(', ')}`);
+    if (!ACCEPTED_EXTENSIONS.includes(ext)) throw badRequest(`Format non pris en charge (.${ext}). Formats : ${ACCEPTED_EXTENSIONS.join(', ')}`);
     if (d.size > MAX_BYTES) throw new HttpError(413, `Fichier trop volumineux (max ${env.MAX_UPLOAD_SIZE_MB} Mo)`, 'TOO_LARGE');
     await assertStorage(req.user!.id);
     if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
     const title = (d.title ?? d.name.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
     const meta: UploadMeta = { name: d.name.slice(0, 300), size: d.size, ext };
     const rec = await prisma.recording.create({
-      data: { userId: req.user!.id, title, source: 'IMPORT', language: d.language, folderId: d.folderId, status: 'DRAFT', searchText: recSearchText(title, []), glossary: cleanGlossary(d.glossary), highQuality: d.highQuality ?? false, metadata: { upload: meta } },
+      data: { userId: req.user!.id, title, source: isDocumentExt(ext) ? 'DOCUMENT' : 'IMPORT', language: d.language, folderId: d.folderId, status: 'DRAFT', searchText: recSearchText(title, []), glossary: cleanGlossary(d.glossary), highQuality: d.highQuality ?? false, metadata: { upload: meta } },
     });
     await ensureRecordingDir(rec.id);
     await writeFile(partPath(rec.id), '');

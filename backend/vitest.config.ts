@@ -21,7 +21,6 @@ export default defineConfig({
       GROQ_API_KEY: 'gsk_test_key_not_real',
       NOTION_CLIENT_ID: 'test-client',
       NOTION_CLIENT_SECRET: 'test-secret',
-      NOTION_REDIRECT_URI: 'http://localhost:5173/api/integrations/notion/callback',
       APP_URL: 'http://localhost:5173',
       MAX_UPLOAD_SIZE_MB: '20',
       AUDIO_SEGMENT_SECONDS: '240',
