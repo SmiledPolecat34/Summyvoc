@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import express, { type ErrorRequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -41,6 +42,8 @@ export function createApp() {
     }
   });
 
+  // gzip/brotli-less deflate for JSON and the compiled frontend (SSE chat streams opt out via Cache-Control: no-transform).
+  app.use(compression({ threshold: 1024 }));
   app.use(cookieParser());
   app.use('/api', loadUser);
   // Swagger UI needs inline scripts: relaxed CSP on this path only, behind authentication.

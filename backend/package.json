@@ -16,7 +16,9 @@
   "dependencies": {
     "@prisma/client": "^6.19.0",
     "@summyvoc/shared": "*",
+    "@types/compression": "^1.8.1",
     "argon2": "^0.44.0",
+    "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "docx": "^9.5.1",
     "dotenv": "^17.2.3",

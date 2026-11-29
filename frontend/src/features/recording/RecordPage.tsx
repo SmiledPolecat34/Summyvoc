@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Check, Headphones, Mic, Monitor, Pause, Play, Square, Trash2, Wifi, WifiOff, AppWindow } from 'lucide-react';
+import { AlertTriangle, Check, Headphones, Mic, Monitor, Pause, Play, Square, Trash2, Wifi, WifiOff, AppWindow, RefreshCw } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Folder } from '../../services/types';
 import { errMsg, fmtClock, useToast } from '../../hooks/core';
@@ -40,6 +40,7 @@ export default function RecordPage() {
   const [link, setLink] = useState<{ status: LinkStatus; uploaded: number; pending: number }>({ status: 'connected', uploaded: 0, pending: 0 });
 
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const stopRef = useRef<() => void>(() => undefined);
   const capture = useRef<Capture | null>(null);
   const recorder = useRef<LiveRecorder | null>(null);
@@ -60,17 +61,22 @@ export default function RecordPage() {
     if (phase !== 'testing' && phase !== 'recording') return;
     const buf = new Uint8Array(new ArrayBuffer(1024));
     let raf = 0;
-    const tick = () => {
+    let lastUi = 0;
+    const tick = (now: number) => {
       const c = capture.current;
       if (c) {
         const l = readLevel(c.analyser, buf);
-        setLevel(l);
-        if (l > 0.012) { setSignalSeen(true); silentSince.current = null; setWarnings((w) => w.filter((x) => !x.startsWith('Aucun signal'))); }
+        // Detection logic runs every frame, but React state only changes when something visibly changes (no 60 fps re-render).
+        if (l > 0.012) { setSignalSeen(true); silentSince.current = null; setWarnings((w) => (w.some((x) => x.startsWith('Aucun signal')) ? w.filter((x) => !x.startsWith('Aucun signal')) : w)); }
         else if (!paused) {
           silentSince.current ??= performance.now();
           if (performance.now() - silentSince.current > 8000) setWarnings((w) => (w.some((x) => x.startsWith('Aucun signal')) ? w : [...w, 'Aucun signal audio détecté depuis 8 s. Vérifiez le micro, le volume ou la source partagée.']));
         }
-        if (phase === 'recording' && !paused) setElapsed(accumulated.current + (performance.now() - startedAt.current) / 1000);
+        if (now - lastUi > 90) {
+          lastUi = now;
+          setLevel((prev) => (Math.abs(prev - l) > 0.008 ? l : prev));
+          if (phase === 'recording' && !paused) setElapsed(Math.floor((accumulated.current + (performance.now() - startedAt.current) / 1000) * 4) / 4);
+        }
       }
       raf = requestAnimationFrame(tick);
     };
@@ -150,6 +156,7 @@ export default function RecordPage() {
     const id = recId.current;
     if (!r || !id || phase === 'saving') return;
     setPhase('saving');
+    setSaveError(null);
     const duration = paused ? accumulated.current : accumulated.current + (performance.now() - startedAt.current) / 1000;
     try {
       await r.stop();
@@ -158,6 +165,11 @@ export default function RecordPage() {
       await api(`/recordings/${id}/finalize`, { body: { durationSec: Math.round(duration), language: language || undefined } });
       nav(`/recordings/${id}`);
     } catch (e) {
+      // Nothing is lost: the audio stays queued. Freeze the clock and offer a retry button.
+      accumulated.current = duration;
+      setElapsed(duration);
+      setPaused(true);
+      setSaveError(errMsg(e));
       toast(`Envoi incomplet : ${errMsg(e)}`, 'error');
       setPhase('recording');
     }
@@ -193,10 +205,11 @@ export default function RecordPage() {
           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken" aria-label="Niveau sonore" role="meter" aria-valuenow={Math.round(level * 100)} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full rounded-full bg-accent transition-[width] duration-75" style={{ width: `${Math.min(100, level * 260)}%` }} />
           </div>
+          {saveError && <p role="alert" className="mt-3 rounded-lg border border-danger/40 bg-danger/5 p-3 text-sm text-danger">L’envoi de l’enregistrement a échoué : {saveError}. Votre audio est conservé : cliquez sur « Relancer l’envoi » (gardez cette page ouverte).</p>}
           {warnings.map((w) => <p key={w} role="alert" className="mt-3 flex gap-2 text-sm text-warn"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{w}</p>)}
           <div className="mt-6 flex items-center gap-2">
-            <Button variant="primary" onClick={() => void stop()} loading={phase === 'saving'}><Square className="size-4" />Terminer et transcrire</Button>
-            <Button onClick={togglePause} disabled={phase === 'saving'}>{paused ? <><Play className="size-4" />Reprendre</> : <><Pause className="size-4" />Pause</>}</Button>
+            <Button variant="primary" onClick={() => void stop()} loading={phase === 'saving'}>{saveError ? <><RefreshCw className="size-4" />Relancer l’envoi</> : <><Square className="size-4" />Terminer et transcrire</>}</Button>
+            {!saveError && <Button onClick={togglePause} disabled={phase === 'saving'}>{paused ? <><Play className="size-4" />Reprendre</> : <><Pause className="size-4" />Pause</>}</Button>}
             <Button variant="ghost" className="ml-auto" onClick={() => void cancel()} disabled={phase === 'saving'}><Trash2 className="size-4" />Annuler</Button>
           </div>
           <p className="mt-4 text-xs text-muted">La transcription démarre à la fin de l’enregistrement. Seul l’audio est capté ; aucune image n’est conservée.</p>

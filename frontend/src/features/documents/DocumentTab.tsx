@@ -6,7 +6,8 @@ import { ApiError, api } from '../../services/api';
 import type { Doc } from '../../services/types';
 import { errMsg, useToast } from '../../hooks/core';
 import { useRunJob } from '../../hooks/jobs';
-import { Button, Dialog, EmptyState, Field, Input, JobProgress, Markdown, Select, Skeleton, Textarea } from '../../components/ui';
+import { Button, Dialog, EmptyState, Field, Input, JobProgress, Select, Skeleton, Textarea } from '../../components/ui';
+import { Markdown } from '../../components/Markdown';
 import { DocEditor } from './DocEditor';
 import { hasAnswers, hideAnswers } from './answers';
 

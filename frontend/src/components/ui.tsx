@@ -1,10 +1,6 @@
 import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Loader2, X } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
 import { fmtHour, fmtIn } from '../hooks/core';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
 
 const cx = (...a: (string | false | undefined)[]) => a.filter(Boolean).join(' ');
 
@@ -134,31 +130,6 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
         </div>
         <div className="p-5">{children}</div>
       </div>
-    </div>
-  );
-}
-
-export function Markdown({ children, onCite }: { children: string; onCite?: (ref: string) => void }) {
-  // Raw HTML is never rendered (react-markdown escapes it): LLM/user content cannot inject markup.
-  const text = onCite ? children.replace(/\[(S\d+)\]/g, '[$1](#cite-$1)') : children;
-  return (
-    <div className="prose-sv">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
-        components={{
-          a: ({ href, children: c }) => {
-            if (href?.startsWith('#cite-')) {
-              const ref = href.slice(6);
-              return <button type="button" onClick={() => onCite?.(ref)} className="mx-0.5 rounded bg-accent-soft px-1 text-xs font-semibold text-accent no-underline hover:opacity-80">{String(c)}</button>;
-            }
-            return <a href={href} target="_blank" rel="noopener noreferrer">{c}</a>;
-          },
-          table: ({ children: c }) => <div className="overflow-x-auto"><table>{c}</table></div>,
-        }}
-      >
-        {text}
-      </ReactMarkdown>
     </div>
   );
 }

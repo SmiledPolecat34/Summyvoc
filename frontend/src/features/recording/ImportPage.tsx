@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, FileAudio, UploadCloud, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileAudio, RefreshCw, UploadCloud, X } from 'lucide-react';
 import { ACCEPTED_AUDIO_EXTENSIONS } from '@summyvoc/shared';
 import { api } from '../../services/api';
 import { cancelUpload, uploadResumable, type UploadConfig } from './chunkedUpload';
@@ -9,7 +9,7 @@ import type { Folder } from '../../services/types';
 import { errMsg } from '../../hooks/core';
 import { Button, Field, PageHeader, Progress, Select } from '../../components/ui';
 
-interface Item { id: number; file: File; pct: number; state: 'wait' | 'up' | 'done' | 'error'; error?: string; note?: string; recordingId?: string }
+interface Item { id: number; file: File; pct: number; state: 'wait' | 'up' | 'done' | 'error'; error?: string; note?: string; recordingId?: string; fatal?: boolean }
 const fmtSize = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2).replace('.', ',')} Go` : `${(b / 1048576).toFixed(1).replace('.', ',')} Mo`);
 
 export default function ImportPage() {
@@ -29,7 +29,7 @@ export default function ImportPage() {
     const next: Item[] = [...files].map((file, k) => {
       const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
       const bad = !(ACCEPTED_AUDIO_EXTENSIONS as readonly string[]).includes(ext) ? `Format .${ext} non pris en charge` : file.size > maxBytes ? `Fichier trop volumineux (max ${fmtSize(maxBytes)})` : undefined;
-      return { id: Date.now() + k, file, pct: 0, state: bad ? 'error' : 'wait', error: bad };
+      return { id: Date.now() + k, file, pct: 0, state: bad ? 'error' : 'wait', error: bad, fatal: Boolean(bad) };
     });
     setItems((l) => [...l, ...next]);
     void run(next.filter((n) => n.state === 'wait'));
@@ -54,7 +54,7 @@ export default function ImportPage() {
         void qc.invalidateQueries({ queryKey: ['recordings'] });
       } catch (e) {
         if ((e as Error).name === 'AbortError') patch(it.id, { state: 'error', error: 'Envoi annulé.', note: undefined });
-        else patch(it.id, { state: 'error', error: `${errMsg(e)} Votre progression est conservée : cliquez sur « Reprendre ».`, note: undefined });
+        else patch(it.id, { state: 'error', error: `${errMsg(e)} Votre progression est conservée : cliquez sur « Relancer l’envoi ».`, note: undefined });
       } finally {
         aborts.current.delete(it.id);
       }
@@ -83,6 +83,9 @@ export default function ImportPage() {
         <Field label="Langue du contenu"><Select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy}><option value="">Détection automatique</option><option value="fr">Français</option><option value="en">Anglais</option><option value="es">Espagnol</option><option value="de">Allemand</option><option value="it">Italien</option></Select></Field>
         <Field label="Dossier de destination"><Select value={folderId} onChange={(e) => setFolderId(e.target.value)} disabled={busy}><option value="">Aucun</option>{folders.data?.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></Field>
       </div>
+      {items.filter((i) => i.state === 'error' && !i.fatal).length > 1 && (
+        <div className="mt-6"><Button variant="primary" disabled={busy} onClick={() => void run(items.filter((i) => i.state === 'error' && !i.fatal))}><RefreshCw className="size-4" />Tout relancer ({items.filter((i) => i.state === 'error' && !i.fatal).length})</Button></div>
+      )}
       <ul className="mt-6 space-y-2">
         {items.map((i) => (
           <li key={i.id} className="rounded-lg border border-line bg-surface p-3">
@@ -97,7 +100,7 @@ export default function ImportPage() {
             {(i.state === 'up' || i.state === 'wait') && <div className="mt-2"><Progress value={i.pct} label={`Envoi de ${i.file.name}`} /><p className="mt-1 text-xs text-muted">{Math.round(i.pct)} % envoyé</p></div>}
             {i.note && <p role="status" className="mt-1.5 text-xs text-warn">{i.note}</p>}
             {i.state === 'done' && <p className="mt-1.5 text-xs text-muted">Transcription lancée en arrière-plan. <Link className="text-accent underline" to={`/recordings/${i.recordingId}`}>Suivre l’avancement</Link></p>}
-            {i.state === 'error' && <><p role="alert" className="mt-1.5 text-xs text-danger">{i.error}</p>{i.file.size <= maxBytes && <Button size="sm" className="mt-2" onClick={() => retry(i)} disabled={busy}>Reprendre l’envoi</Button>}</>}
+            {i.state === 'error' && <><p role="alert" className="mt-1.5 text-xs text-danger">{i.error}</p>{!i.fatal && <Button variant="primary" size="sm" className="mt-2" onClick={() => retry(i)} disabled={busy}><RefreshCw className="size-3.5" />Relancer l’envoi</Button>}</>}
           </li>
         ))}
       </ul>

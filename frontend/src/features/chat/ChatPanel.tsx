@@ -5,7 +5,8 @@ import { Check, Copy, RefreshCw, Send, Square } from 'lucide-react';
 import { api, streamSse } from '../../services/api';
 import type { ChatMsg, ChatSource } from '../../services/types';
 import { errMsg, fmtClock, useToast } from '../../hooks/core';
-import { Button, Markdown, Skeleton } from '../../components/ui';
+import { Button, Skeleton } from '../../components/ui';
+import { Markdown } from '../../components/Markdown';
 
 interface Props { recordingIds: string[]; conversationId?: string | null; disabled?: boolean; onConversation?: (id: string) => void }
 

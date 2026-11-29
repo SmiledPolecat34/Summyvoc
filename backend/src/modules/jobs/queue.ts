@@ -160,6 +160,15 @@ async function tick() {
   }
 }
 
+/**
+ * Poll loop. Busy: every 3 s. Idle: every 15 s, so an idle app lets the (free, auto-suspending) database sleep.
+ * New work never waits for the next poll: enqueue / retry / resume call kick() directly.
+ */
+function schedule() {
+  if (stopped) return;
+  timer = setTimeout(() => void tick().finally(schedule), running > 0 ? 3000 : 15_000);
+}
+
 /** Runs a paused (quota) job as soon as possible, e.g. when the user clicks "Reprendre". */
 export async function resumeNow(jobId: string) {
   clearBlocks();
@@ -178,13 +187,13 @@ export function kick() {
 export async function startWorker() {
   stopped = false;
   await prisma.processingJob.updateMany({ where: { status: 'RUNNING' }, data: { status: 'QUEUED', lockedAt: null } });
-  timer = setInterval(() => void tick(), 3000);
+  schedule();
   kick();
 }
 
 export async function stopWorker() {
   stopped = true;
-  if (timer) clearInterval(timer);
+  if (timer) clearTimeout(timer);
   const deadline = Date.now() + 10_000;
   while (running > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
 }
