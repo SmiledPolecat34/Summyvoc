@@ -18,6 +18,7 @@ const FoldersPage = lazy(() => import('./features/dashboard/FoldersPage'));
 const IntegrationsPage = lazy(() => import('./features/integrations/IntegrationsPage'));
 const SettingsPage = lazy(() => import('./features/auth/SettingsPage'));
 const AdminPage = lazy(() => import('./features/admin/AdminPage'));
+const StoragePage = lazy(() => import('./features/storage/StoragePage'));
 const HelpPage = lazy(() => import('./features/help/HelpPage'));
 const JobsPage = lazy(() => import('./features/jobs/JobsPage'));
 const LegalPage = lazy(() => import('./features/legal/LegalPage'));
@@ -69,6 +70,7 @@ export function App() {
           <Route path="chat" element={<ChatPage />} />
           <Route path="chat/:id" element={<ChatPage />} />
           <Route path="folders" element={<FoldersPage />} />
+          <Route path="storage" element={<StoragePage />} />
           <Route path="integrations" element={<IntegrationsPage />} />
           <Route path="consent" element={<ConsentPage />} />
           <Route path="help" element={<HelpPage />} />

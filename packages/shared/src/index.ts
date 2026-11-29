@@ -47,6 +47,7 @@ export const createUserSchema = z.object({
 export const userLimitsSchema = z.object({
   dailyAudioMinutes: z.number().int().min(0).max(100000).optional(),
   dailyLlmRequests: z.number().int().min(0).max(100000).optional(),
+  storageMb: z.number().int().min(0).max(100000).optional(),
 });
 
 export const createRecordingSchema = z.object({

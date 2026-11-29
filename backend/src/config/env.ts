@@ -36,6 +36,7 @@ const schema = z.object({
   MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(8).default(2),
   DEFAULT_DAILY_AUDIO_MINUTES: z.coerce.number().int().default(120),
   DEFAULT_DAILY_LLM_REQUESTS: z.coerce.number().int().default(200),
+  DEFAULT_STORAGE_MB: z.coerce.number().int().min(1).default(100),
   TMP_DIR: z.string().optional(),
 });
 

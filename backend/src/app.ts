@@ -22,6 +22,7 @@ import { integrationsRouter } from './modules/integrations/notion.js';
 import { quizzesRouter } from './modules/quizzes/quizzes.js';
 import { dashboardRouter, foldersRouter, recordingsRouter } from './modules/recordings/recordings.js';
 import { searchRouter } from './modules/search/search.js';
+import { storageRouter } from './modules/storage/storage.js';
 import { openApiSpec } from './openapi.js';
 import './modules/transcription/handler.js'; // registers the TRANSCRIBE job handler
 
@@ -76,6 +77,7 @@ export function createApp() {
   app.use('/api/recordings', recordingsRouter);
   app.use('/api/folders', foldersRouter);
   app.use('/api/dashboard', dashboardRouter);
+  app.use('/api/storage', storageRouter);
   app.use('/api', aiRouter, jobsRouter, documentsRouter, quizzesRouter, chatRouter, searchRouter, exportsRouter, integrationsRouter);
   app.use('/api', (_req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route inconnue' } }));
 
