@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { CONSENT_VERSION, changePasswordSchema, loginSchema, type Role } from '@summyvoc/shared';
 import { env, isProd } from '../../config/env.js';
 import {
-  forbidden, h, hashToken, logger, newToken, parse, prisma, resolveLimits, tooMany, unauthorized, usageToday,
+  badRequest, forbidden, h, hashToken, logger, newToken, parse, prisma, resolveLimits, tooMany, unauthorized, usageToday,
 } from '../../shared/core.js';
 
 export const COOKIE = 'sv_session';
@@ -165,6 +165,7 @@ authRouter.post(
     const { currentPassword, newPassword } = parse(changePasswordSchema, req.body);
     const u = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
     if (!(await argon2.verify(u.passwordHash, currentPassword).catch(() => false))) throw unauthorized('Mot de passe actuel incorrect');
+    if (currentPassword === newPassword) throw badRequest('Le nouveau mot de passe doit être différent de l’actuel.');
     await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await hashPassword(newPassword), mustChangePassword: false } });
     // Invalidate every other session, keep the current one.
     await prisma.session.deleteMany({ where: { userId: u.id, NOT: { id: req.sessionId } } });

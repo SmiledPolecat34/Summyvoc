@@ -76,7 +76,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Erreur inattendue');
+/** Message d'erreur lisible : ajoute la raison précise d'une validation (ex. « Doit contenir majuscule… ») quand le serveur la donne. */
+export const errMsg = (e: unknown) => {
+  if (e instanceof ApiError) {
+    const d = Array.isArray(e.details) ? (e.details as { message?: unknown }[]) : [];
+    const reason = d.map((x) => (typeof x?.message === 'string' ? x.message : '')).find((m) => m && !/^(Invalid|Too |Required|Expected|String must|Number must)/i.test(m));
+    return reason ? `${e.message} : ${reason}` : e.message;
+  }
+  return e instanceof Error ? e.message : 'Erreur inattendue';
+};
 
 /* ---------------- job polling ---------------- */
 export function useJob(jobId: string | null | undefined, onDone?: (job: Job) => void) {
