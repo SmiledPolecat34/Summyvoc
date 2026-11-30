@@ -100,10 +100,10 @@ export default function RecordingPage() {
       {r.status === 'QUOTA_WAIT' && <QuotaBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
       {r.status === 'FAILED' && <FailedBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
 
-      <div data-tour="rec-tabs" className={tab === 'chat' ? 'max-h-20 shrink-0 overflow-y-auto md:max-h-none' : ''}><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
+      <div data-tour="rec-tabs" className={tab === 'chat' ? 'max-h-20 min-w-0 max-w-full shrink-0 overflow-x-hidden overflow-y-auto md:max-h-none' : 'min-w-0 max-w-full'}><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
       <div className={tab === 'chat' ? 'min-h-0 min-w-0 flex-1 pt-2' : 'min-w-0 pt-6'}>
         {tab === 'overview' && (
-          <div className="grid gap-8 md:grid-cols-[1fr_16rem]">
+          <div className="grid min-w-0 gap-8 md:grid-cols-[minmax(0,1fr)_16rem]">
             <div className="space-y-5 text-sm">
               <p className="text-muted">{done ? 'Générez un compte rendu, une fiche, un quiz ou discutez avec le contenu depuis les onglets ci-dessus.' : 'Les outils IA sont disponibles dès que la transcription est terminée.'}</p>
               <ul className="divide-y divide-line rounded-lg border border-line bg-surface">

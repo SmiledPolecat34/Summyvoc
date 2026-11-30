@@ -45,7 +45,7 @@ const STEPS: Step[] = [
 ];
 
 /** Follows the target as lazy pages render and scroll; missing targets use a centered card. */
-function useTargetRect(target: string | undefined, active: boolean) {
+function useTargetRect(target: string | undefined, active: boolean, placeAbove = false) {
   const [rect, setRect] = useState<{ target: string; rect: DOMRect | null } | null>(null);
   useEffect(() => {
     if (!active || !target) return;
@@ -55,14 +55,16 @@ function useTargetRect(target: string | undefined, active: boolean) {
     const tick = () => {
       const el = document.querySelector<HTMLElement>(`[data-tour="${target}"]`);
       const r = el && el.getClientRects().length ? el.getBoundingClientRect() : null;
-      if (el && r && !scrolled) { scrolled = true; el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      if (el && r && !scrolled) { scrolled = true; el.scrollIntoView({ block: placeAbove ? 'end' : 'nearest', behavior: placeAbove ? 'instant' : 'smooth' }); }
+      // Lazy content can change height after the initial scroll (e.g. the audio device list).
+      if (el && r && placeAbove && r.bottom > (window.visualViewport?.height ?? window.innerHeight)) el.scrollIntoView({ block: 'end', behavior: 'instant' });
       const key = r ? `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)}` : '';
       if (key !== last) { last = key; setRect({ target, rect: r }); }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [target, active]);
+  }, [target, active, placeAbove]);
   return target && rect?.target === target ? rect.rect : null;
 }
 
@@ -95,7 +97,8 @@ function TourRun({ onClose, setNavOpen }: { onClose: () => void; setNavOpen: (v:
     measure();
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); window.visualViewport?.removeEventListener('resize', measure); };
   }, []);
-  const rect = useTargetRect(step.target, true);
+  const raisedMobile = view.width < 1024 && ['test', 'storage', 'report', 'help'].includes(step.id);
+  const rect = useTargetRect(step.target, true, raisedMobile);
   const entryPath = useRef(pathname);
   useEffect(() => { entryPath.current = pathname; // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step.id]);
@@ -141,7 +144,10 @@ function TourRun({ onClose, setNavOpen }: { onClose: () => void; setNavOpen: (v:
   const W = Math.min(360, view.width - 24);
   const pad = 8;
   let style: React.CSSProperties = { left: (view.width - W) / 2, top: Math.max(12, (view.height - view.cardHeight) / 2), width: W, maxHeight: view.height - 24 };
-  if (view.width < 640) {
+  if (raisedMobile) {
+    // Leave the highlighted field/link below the card; long explanations scroll inside it.
+    style = { left: (view.width - W) / 2, top: 12, width: W, maxHeight: Math.min(view.height - 24, Math.max(140, rect ? rect.top - 24 : view.height * .6)) };
+  } else if (view.width < 640) {
     style = { left: 12, bottom: 12, width: view.width - 24, maxHeight: view.height - 24 };
   } else if (rect) {
     const vw = view.width;

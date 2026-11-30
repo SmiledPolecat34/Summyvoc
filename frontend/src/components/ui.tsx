@@ -114,7 +114,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
 // Wrap tabs on small screens rather than requiring horizontal scrolling.
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: ReactNode }[]; value: T; onChange: (t: T) => void }) {
   return (
-    <div role="tablist" className="-mx-1 flex min-w-0 flex-wrap gap-0.5 border-b border-line px-1 pb-px">
+    <div role="tablist" className="flex w-full min-w-0 max-w-full flex-wrap gap-0.5 border-b border-line pb-px">
       {tabs.map((t) => (
         <button
           key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}

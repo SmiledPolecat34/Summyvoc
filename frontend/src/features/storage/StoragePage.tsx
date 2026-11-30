@@ -113,7 +113,7 @@ export default function StoragePage() {
                 return w > 0 ? <div key={p.key} className={p.color} style={{ width: `${w}%` }} title={`${p.label} : ${fmtBytes(d.breakdown[p.key])}`} /> : null;
               })}
             </div>
-            <ul className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+            <ul className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
               {PARTS.map((p) => (
                 <li key={p.key} className="flex items-center gap-2"><span className={`size-2.5 rounded-sm ${p.color}`} aria-hidden /><span className="text-muted">{p.label}</span><span className="ml-auto tabular-nums">{fmtBytes(d.breakdown[p.key])}</span></li>
               ))}
@@ -199,21 +199,21 @@ export default function StoragePage() {
             {list.length === 0 ? (
               <EmptyState icon={<HardDrive />} title="Aucun enregistrement">Vos enregistrements apparaîtront ici avec l’espace qu’ils occupent.</EmptyState>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-                <table className="w-full min-w-[40rem] text-sm">
+              <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-line bg-surface">
+                <table className="responsive-table selectable-table w-full text-sm">
                   <thead><tr className="border-b border-line text-left text-xs text-muted">
-                    <th className="w-10 px-4 py-2"><input type="checkbox" aria-label="Tout sélectionner" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(list.map((r) => r.id)))} /></th>
+                    <th className="w-10 px-4 py-2"><span className="md:hidden">Tout sélectionner</span><input type="checkbox" aria-label="Tout sélectionner" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(list.map((r) => r.id)))} /></th>
                     <th className="px-2 py-2 font-medium">Titre</th><th className="px-2 font-medium">Date</th><th className="px-2 font-medium">Durée</th><th className="px-2 font-medium">Contenu</th><th className="px-4 text-right font-medium">Taille</th>
                   </tr></thead>
                   <tbody className="divide-y divide-line">
                     {list.map((r) => (
                       <tr key={r.id} className={selected.has(r.id) ? 'bg-accent-soft/40' : ''}>
-                        <td className="px-4 py-2.5"><input type="checkbox" aria-label={`Sélectionner ${r.title}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>
-                        <td className="max-w-[22rem] px-2"><Link to={`/recordings/${r.id}`} className="block truncate font-medium hover:underline">{r.title}</Link>{r.folderName && <span className="text-xs text-muted">{r.folderName}</span>}</td>
-                        <td className="whitespace-nowrap px-2 text-muted">{fmtDate(r.createdAt)}</td>
-                        <td className="px-2 text-muted">{r.durationSec ? fmtDuration(r.durationSec) : '—'}</td>
-                        <td className="px-2 text-xs text-muted">{fmtBytes(r.transcriptBytes)} transcr.{r.documentBytes > 0 && <> · {fmtBytes(r.documentBytes)} docs</>}{r.flashcardBytes > 0 && <> · {fmtBytes(r.flashcardBytes)} cartes</>}{r.status !== 'COMPLETED' && <span className="ml-2"><Badge tone={r.status === 'FAILED' ? 'danger' : 'neutral'}>{r.status === 'FAILED' ? 'Échec' : 'En cours'}</Badge></span>}</td>
-                        <td className="px-4 text-right tabular-nums">{fmtBytes(r.totalBytes)}</td>
+                        <td data-label="Sélection" className="px-4 py-2.5"><input type="checkbox" aria-label={`Sélectionner ${r.title}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>
+                        <td data-label="Titre" className="max-w-[22rem] px-2"><Link to={`/recordings/${r.id}`} className="block truncate font-medium hover:underline">{r.title}</Link>{r.folderName && <span className="text-xs text-muted">{r.folderName}</span>}</td>
+                        <td data-label="Date" className="px-2 text-muted">{fmtDate(r.createdAt)}</td>
+                        <td data-label="Durée" className="px-2 text-muted">{r.durationSec ? fmtDuration(r.durationSec) : '—'}</td>
+                        <td data-label="Contenu" className="px-2 text-xs text-muted">{fmtBytes(r.transcriptBytes)} transcr.{r.documentBytes > 0 && <> · {fmtBytes(r.documentBytes)} docs</>}{r.flashcardBytes > 0 && <> · {fmtBytes(r.flashcardBytes)} cartes</>}{r.status !== 'COMPLETED' && <span className="ml-2"><Badge tone={r.status === 'FAILED' ? 'danger' : 'neutral'}>{r.status === 'FAILED' ? 'Échec' : 'En cours'}</Badge></span>}</td>
+                        <td data-label="Taille" className="px-4 text-right tabular-nums">{fmtBytes(r.totalBytes)}</td>
                       </tr>
                     ))}
                   </tbody>

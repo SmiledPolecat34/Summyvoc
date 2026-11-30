@@ -22,7 +22,7 @@ export function Markdown({ children, onCite, renderCitation }: { children: strin
             }
             return <a href={href} target="_blank" rel="noopener noreferrer">{c}</a>;
           },
-          table: ({ children: c }) => <div className="overflow-x-auto"><table>{c}</table></div>,
+          table: ({ children: c }) => <div className="min-w-0 max-w-full"><table>{c}</table></div>,
         }}
       >
         {text}

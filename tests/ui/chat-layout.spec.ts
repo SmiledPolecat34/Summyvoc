@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CONSENT_VERSION } from '@summyvoc/shared';
 
-async function fixtures(page: Page) {
+async function fixtures(page: Page, admin = false) {
   let created = false;
+  const recording = { id: 'r1', title: 'Enregistrement du 29/11/2026 21:26:44 avec un titre très long', status: 'COMPLETED', source: 'IMPORT', language: 'fr', durationSec: 60, favorite: false, tags: [], metadata: {}, createdAt: new Date().toISOString() };
   let current = { id: 'c1', title: 'Un cours avec un titre particulièrement long pour vérifier la largeur', recordingIds: ['r1'], initialRecordingIds: ['r1'] };
   const conversations = () => [current, ...(created ? [{ id: 'c2', title: 'Nouvelle question', recordingIds: ['r1'] }] : [])];
   const messages = Array.from({ length: 18 }, (_, i) => ({
@@ -13,7 +14,9 @@ async function fixtures(page: Page) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api', '');
     let body: unknown;
-    if (path === '/auth/me') body = { user: { id: 'u1', name: 'Alice', email: 'alice@example.test', role: 'USER', mustChangePassword: false, preferences: { consent: { version: CONSENT_VERSION }, tutorialDone: true } }, quota: { limits: { dailyAudioMinutes: 180, dailyLlmRequests: 100, storageMb: 100 }, used: { audioMinutes: 20, llmRequests: 2 } } };
+    if (path === '/auth/me') body = { user: { id: 'u1', name: 'Alice', email: 'alice@example.test', role: admin ? 'ADMIN' : 'USER', mustChangePassword: false, preferences: { consent: { version: CONSENT_VERSION }, tutorialDone: true } }, quota: { limits: { dailyAudioMinutes: 180, dailyLlmRequests: 100, storageMb: 100 }, used: { audioMinutes: 20, llmRequests: 2 } } };
+    else if (path === '/admin/users') body = { users: [{ id: 'u2', name: 'NomDUtilisateur'.repeat(12), email: 'uneadresse'.repeat(15) + '@example.test', role: 'USER', active: true, _count: { recordings: 3 }, usageToday: { audioMinutes: 60, llmRequests: 4 }, effectiveLimits: { dailyAudioMinutes: 180, dailyLlmRequests: 100, storageMb: 100, cloudMb: 500 } }] };
+    else if (path === '/admin/stats') body = { totals: { users: 1, recordings: 3, documents: 2 }, jobs: {}, usage30d: [{ user: 'Un utilisateur', kind: 'TRANSCRIBE', model: 'whisper-large-v3-turbo', requests: 10, audioMinutes: 60, inputTokens: 500, outputTokens: 100 }] };
     else if (path === '/storage/summary') body = { quotaBytes: 100000000, usedBytes: 1000 };
     else if (path === '/chat/conversations') body = { conversations: conversations() };
     else if (path === '/chat/conversations/c1' && route.request().method() === 'PATCH') { current = { ...current, ...route.request().postDataJSON() }; body = { conversation: current }; }
@@ -27,10 +30,13 @@ async function fixtures(page: Page) {
       return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'event: meta\ndata: {"conversationId":"c2","sources":[]}\n\nevent: delta\ndata: {"t":"Voici une explication de Sumi."}\n\nevent: done\ndata: {"sources":[]}\n\n' });
     }
     else if (path === '/quizzes') { await new Promise((resolve) => setTimeout(resolve, 500)); body = { quizzes: [] }; }
-    else if (path === '/recordings') body = { items: [], total: 0 };
+    else if (path === '/recordings') body = { items: [recording], total: 1 };
+    else if (path === '/recordings/r1/transcript') body = { segments: [{ id: 's1', startSec: 0, endSec: 60, text: 'TexteTrèsLongSansEspaces'.repeat(40) }] };
+    else if (path === '/recordings/r1/documents') body = { documents: [{ id: 'd1', recordingId: 'r1', type: 'SUMMARY', title: 'Compte rendu', kind: 'general', version: 1, userEdited: false, updatedAt: recording.createdAt, params: {}, contentMd: '| Notion | Explication |\n|---|---|\n| Exemple | ' + 'SansEspaces'.repeat(80) + ' |\n\n```txt\n' + 'x'.repeat(400) + '\n```' }] };
+    else if (path === '/storage') body = { quotaBytes: 100000000, usedBytes: 1000, remainingBytes: 99999000, breakdown: { transcripts: 500, documents: 300, flashcards: 0, quizzes: 0, chats: 100, other: 100 }, recordings: [{ ...recording, folderName: 'Un dossier très long', transcriptBytes: 500, documentBytes: 300, flashcardBytes: 0, totalBytes: 1000 }] };
     else if (path === '/search') body = { results: [{ kind: 'transcript', recordingId: 'r1', title: 'Cours de droit', startSec: 15, snippet: [{ text: 'Un passage utile', match: true }] }] };
     else if (path === '/folders') body = { folders: [] };
-    else if (path === '/recordings/r1') body = { recording: { id: 'r1', title: 'Mon cours', status: 'COMPLETED', source: 'IMPORT', language: 'fr', durationSec: 60, favorite: false, tags: [], metadata: {}, createdAt: new Date().toISOString() }, documents: [], jobs: [], exports: [] };
+    else if (path === '/recordings/r1') body = { recording, documents: [], jobs: [], exports: [] };
     else return route.fulfill({ status: 404, json: { error: { message: `Mock absent: ${path}` } } });
     return route.fulfill({ json: body });
   });
@@ -228,3 +234,76 @@ test('le tutoriel reste dans le petit écran à chaque étape', async ({ page })
   }
   await expect(tutorial).not.toBeVisible();
 });
+
+async function noHorizontalScroll(page: Page) {
+  const overflowing = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('*')).filter((el) => {
+    const style = getComputedStyle(el);
+    return el.getClientRects().length && style.visibility !== 'hidden' && /auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1;
+  }).map((el) => `${el.tagName}.${el.className}`));
+  expect(overflowing).toEqual([]);
+  for (const selector of ['body', '#root', '#main', '[data-tour="rec-tabs"]']) {
+    const el = page.locator(selector);
+    if (await el.count()) expect(await el.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), selector).toBe(true);
+  }
+}
+
+for (const width of [320, 768, 1440]) {
+  test(`les tableaux d’administration ne débordent pas à ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await fixtures(page, true);
+    await page.goto('/admin');
+    await expect(page.getByRole('button', { name: 'Mot de passe', exact: true })).toBeVisible();
+    await expect(page.getByText('whisper-large-v3-turbo', { exact: true })).toBeVisible();
+    await noHorizontalScroll(page);
+  });
+}
+
+for (const width of [320, 390, 768]) {
+  test(`aucune barre horizontale dans les onglets, les textes ou le stockage à ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await fixtures(page);
+    for (const tab of ['overview', 'transcript', 'summary', 'chat']) {
+      await page.goto(`/recordings/r1?tab=${tab}`);
+      await expect(page.getByRole('textbox', { name: 'Titre', exact: true })).toBeVisible();
+      if (tab === 'summary') await expect(page.getByRole('table')).toBeVisible();
+      if (tab === 'transcript') await expect(page.getByRole('button', { name: 'Corriger ce segment' })).toBeVisible();
+      await noHorizontalScroll(page);
+    }
+    await page.goto('/storage');
+    await expect(page.getByRole('checkbox', { name: /Sélectionner Enregistrement/ })).toBeVisible();
+    await noHorizontalScroll(page);
+    await page.getByRole('checkbox', { name: 'Tout sélectionner', exact: true }).check();
+    await expect(page.getByRole('checkbox', { name: /Sélectionner Enregistrement/ })).toBeChecked();
+  });
+
+  test(`les étapes 4, 15, 18 et 19 laissent leur cible visible à ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await fixtures(page);
+    await page.goto('/chat');
+    await expect(page.getByRole('textbox', { name: 'Votre question' })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('sv:tutorial')));
+    const tutorial = page.getByRole('dialog', { name: 'Tutoriel' });
+    const targets: Record<string, string> = { 'Prévenir, tester, démarrer': 'record-consent', 'Gérer votre stockage': 'nav-storage', 'Signaler un problème ou proposer une idée': 'nav-report', 'Besoin d’aide ?': 'nav-help' };
+    const visited: string[] = [];
+    for (let i = 0; i < 25; i++) {
+      const heading = await tutorial.getByRole('heading').innerText();
+      if (targets[heading]) {
+        visited.push(heading);
+        const target = page.locator(`[data-tour="${targets[heading]}"]`);
+        await expect(target).toBeVisible();
+        await expect.poll(async () => {
+          const cardBox = (await tutorial.boundingBox())!;
+          const targetBox = (await target.boundingBox())!;
+          return cardBox.y >= 0 && cardBox.y <= 13 && cardBox.y + cardBox.height <= targetBox.y - 8 && targetBox.y + targetBox.height <= 641;
+        }).toBe(true);
+        await noHorizontalScroll(page);
+        await page.screenshot({ path: `test-results/tutorial-${targets[heading]}-${width}.png` });
+      }
+      const finish = tutorial.getByRole('button', { name: 'Terminer', exact: true });
+      if (await finish.count()) { await finish.click(); break; }
+      await tutorial.getByRole('button', { name: 'Suivant', exact: true }).click();
+      await expect(tutorial.getByRole('heading')).not.toHaveText(heading);
+    }
+    expect(visited).toHaveLength(4);
+  });
+}
