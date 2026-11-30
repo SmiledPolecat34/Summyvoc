@@ -343,11 +343,14 @@ model UsageLog {
   inputTokens  Int      @default(0)
   outputTokens Int      @default(0)
   audioSeconds Float    @default(0)
+  /// Empreinte (jamais la clé) de la clé Groq utilisée ; vide = ancienne consommation d'avant la rotation (rattachée à la 1re clé).
+  keyId        String   @default("")
   createdAt    DateTime @default(now())
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([createdAt])
+  @@index([model, keyId, createdAt])
 }
 
 /// Latest rate-limit figures actually reported by the AI provider (response headers / 429 bodies), per model.

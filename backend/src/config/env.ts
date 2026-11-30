@@ -14,6 +14,8 @@ const schema = z.object({
   ADMIN_EMAIL: z.string().email().optional().or(z.literal('')),
   ADMIN_PASSWORD: z.string().optional(),
   GROQ_API_KEY: z.string().optional(),
+  /** Plusieurs clés Groq (séparées par des virgules ou des retours à la ligne) : rotation + quota cumulé. S'ajoute à GROQ_API_KEY. */
+  GROQ_API_KEYS: z.string().optional(),
   /** Signalements : envoi par e-mail (Resend). Le destinataire n'est jamais montré aux utilisateurs. */
   RESEND_API_KEY: z.string().optional(),
   REPORT_TO_EMAIL: z.string().email().optional().or(z.literal('')),

@@ -1,5 +1,6 @@
 import { env } from '../../config/env.js';
-import { logger, prisma } from '../../shared/core.js';
+import { groqKeys, isKeyDead, rotated, type GroqKey } from './keys.js';
+import { HttpError, logger, prisma } from '../../shared/core.js';
 
 /**
  * Central, shared AI quota manager.
@@ -60,20 +61,26 @@ export const WINDOWS: Win[] = [
 interface Ev { at: number; requests: number; tokens: number; audio: number }
 const amount = (e: Ev, m: Win['metric']) => e[m];
 
-const reservations = new Map<string, (Ev & { id: number })[]>();
+// Chaque clé a ses propres quotas : l'état est suivi par « emplacement » = clé + modèle.
+const slot = (keyId: string, model: string) => `${keyId}|${model}`;
+const reservations = new Map<string, (Ev & { id: number })[]>(); // emplacement -> réservations en cours
 let resId = 0;
-const blocked = new Map<string, number>(); // model -> epoch ms until which the provider said "429"
-const unavailable = new Map<string, number>(); // model -> epoch ms (model not found / not allowed)
+const blocked = new Map<string, number>(); // emplacement -> epoch ms jusqu'auquel le fournisseur a répondu « 429 » POUR CETTE CLÉ
+const unavailable = new Map<string, number>(); // modèle -> epoch ms (modèle introuvable / non autorisé : vaut pour toutes les clés)
+/** Plus de clé configurée : un emplacement virtuel permet quand même d'afficher le tableau de bord (vide). */
+const NO_KEY: GroqKey = { id: '', key: '', index: 0, label: 'Clé 1' };
+const keysOrVirtual = () => { const k = groqKeys(); return k.length ? k : [NO_KEY]; };
 
 /** Persisted usage only (what was really consumed) and in-flight reservations, kept apart on purpose. */
-async function usageEvents(model: string, now: number): Promise<Ev[]> {
+async function usageEvents(model: string, key: GroqKey, now: number): Promise<Ev[]> {
   const rows = await prisma.usageLog.findMany({
-    where: { model, createdAt: { gt: new Date(now - 86_400_000) } },
+    // Les lignes d'avant la rotation (keyId vide) sont rattachées à la première clé : c'était la seule.
+    where: { model, createdAt: { gt: new Date(now - 86_400_000) }, OR: [{ keyId: key.id }, ...(key.index === 0 ? [{ keyId: '' }] : [])] },
     select: { createdAt: true, inputTokens: true, outputTokens: true, audioSeconds: true },
   });
   return rows.map((r) => ({ at: r.createdAt.getTime(), requests: 1, tokens: r.inputTokens + r.outputTokens, audio: r.audioSeconds })).sort((a, b) => a.at - b.at);
 }
-const events = async (model: string, now: number): Promise<Ev[]> => [...(await usageEvents(model, now)), ...(reservations.get(model) ?? [])].sort((a, b) => a.at - b.at);
+const events = async (model: string, key: GroqKey, now: number): Promise<Ev[]> => [...(await usageEvents(model, key, now)), ...(reservations.get(slot(key.id, model)) ?? [])].sort((a, b) => a.at - b.at);
 
 /** ms to wait until `need` fits in window w (0 = fits now, Infinity = can never fit). */
 export function waitFor(evs: Ev[], w: Win, limit: number, need: number, now: number): number {
@@ -89,7 +96,7 @@ export function waitFor(evs: Ev[], w: Win, limit: number, need: number, now: num
 }
 
 export interface Need { requests?: number; tokens?: number; audioSeconds?: number }
-export interface Lease { model: string; release: () => void }
+export interface Lease { model: string; keyId: string; keyLabel: string; apiKey: string; release: () => void }
 
 let chain: Promise<unknown> = Promise.resolve();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -97,13 +104,14 @@ export const jitter = (ms: number, spread = 0.25) => Math.round(ms * (1 + (Math.
 /** Only ever later than asked: never resume before a window has really reopened. */
 export const jitterUp = (ms: number, spread = 0.1) => Math.round(ms * (1 + Math.random() * spread));
 
-/** Evaluates one model: 0 if it fits now, otherwise the wait and the limiting window. */
-async function evaluate(model: string, need: Need, now: number): Promise<{ wait: number; limiting?: string }> {
+/** Evaluates one model on one key: 0 if it fits now, otherwise the wait and the limiting window. */
+async function evaluate(model: string, need: Need, now: number, key: GroqKey): Promise<{ wait: number; limiting?: string }> {
   if ((unavailable.get(model) ?? 0) > now) return { wait: Infinity, limiting: 'modèle indisponible' };
-  const hardBlock = (blocked.get(model) ?? 0) - now;
+  if (isKeyDead(key.id, now)) return { wait: Infinity, limiting: 'clé refusée par le fournisseur' };
+  const hardBlock = (blocked.get(slot(key.id, model)) ?? 0) - now;
   const limits = limitsFor(model);
-  const used = await usageEvents(model, now);
-  const evs = [...used, ...(reservations.get(model) ?? [])].sort((a, b) => a.at - b.at);
+  const used = await usageEvents(model, key, now);
+  const evs = [...used, ...(reservations.get(slot(key.id, model)) ?? [])].sort((a, b) => a.at - b.at);
   let wait = Math.max(0, hardBlock);
   let limiting: string | undefined = hardBlock > 0 ? 'limite signalée par le fournisseur' : undefined;
   const n: Ev = { at: now, requests: need.requests ?? 1, tokens: need.tokens ?? 0, audio: need.audioSeconds ?? 0 };
@@ -132,15 +140,24 @@ export async function acquire(candidates: string[], need: Need, opts: { maxInlin
     type Attempt = { lease: Lease } | { best: { wait: number; limiting?: string; model: string } };
     const attempt = async (): Promise<Attempt> => {
       const now = Date.now();
+      const keys = groqKeys();
+      if (!keys.length) throw new HttpError(503, 'Le service d’IA n’est pas configuré sur ce serveur (clé API manquante). Contactez l’administrateur.', 'AI_NOT_CONFIGURED');
+      const live = keys.filter((k) => !isKeyDead(k.id, now));
+      if (!live.length) throw new HttpError(503, 'Toutes les clés du service d’IA sont refusées par le fournisseur. Contactez l’administrateur.', 'AI_KEYS_INVALID');
+      const order = rotated(live); // rotation : chaque demande commence par une clé différente (charge répartie)
       let best: { wait: number; limiting?: string; model: string } | undefined;
+      // Le modèle principal est essayé sur TOUTES les clés avant de se rabattre sur un modèle de repli.
       for (const model of candidates) {
-        const r = await evaluate(model, need, now);
-        if (r.wait === 0) {
-          const ev = { id: ++resId, at: now, requests: need.requests ?? 1, tokens: need.tokens ?? 0, audio: need.audioSeconds ?? 0 };
-          reservations.set(model, [...(reservations.get(model) ?? []), ev]);
-          return { lease: { model, release: () => reservations.set(model, (reservations.get(model) ?? []).filter((x) => x.id !== ev.id)) } };
+        for (const key of order) {
+          const r = await evaluate(model, need, now, key);
+          if (r.wait === 0) {
+            const ev = { id: ++resId, at: now, requests: need.requests ?? 1, tokens: need.tokens ?? 0, audio: need.audioSeconds ?? 0 };
+            const sl = slot(key.id, model);
+            reservations.set(sl, [...(reservations.get(sl) ?? []), ev]);
+            return { lease: { model, keyId: key.id, keyLabel: key.label, apiKey: key.key, release: () => reservations.set(sl, (reservations.get(sl) ?? []).filter((x) => x.id !== ev.id)) } };
+          }
+          if (!best || r.wait < best.wait) best = { ...r, model };
         }
-        if (!best || r.wait < best.wait) best = { ...r, model };
       }
       return { best: best! };
     };
@@ -183,7 +200,10 @@ export function parseLimitKind(message?: string): string | undefined {
 const num = (h: Headers, k: string) => { const v = Number(h.get(k)); return h.get(k) !== null && Number.isFinite(v) ? Math.round(v) : undefined; };
 
 /** Persists the figures the provider itself reports (these are *measured*, unlike our own window estimates). */
-export async function recordHeaders(model: string, h: Headers): Promise<void> {
+/** Les chiffres rapportés par le fournisseur sont conservés par modèle pour la 1re clé ; les autres clés ont leur propre ligne. */
+const infoKey = (model: string, keyId?: string) => (keyId && keyId !== groqKeys()[0]?.id ? `${model}#${keyId}` : model);
+
+export async function recordHeaders(model: string, h: Headers, keyId?: string): Promise<void> {
   const data = {
     limitRequestsDay: num(h, 'x-ratelimit-limit-requests'),
     remainingRequestsDay: num(h, 'x-ratelimit-remaining-requests'),
@@ -194,17 +214,20 @@ export async function recordHeaders(model: string, h: Headers): Promise<void> {
     observedAt: new Date(),
   };
   if (data.limitRequestsDay === undefined && data.remainingRequestsDay === undefined && data.limitTokensMinute === undefined && data.remainingTokensMinute === undefined) return;
-  await prisma.providerRateInfo.upsert({ where: { model }, create: { model, ...data }, update: data }).catch((e) => logger.warn({ err: (e as Error).message }, 'rate info save failed'));
+  const m = infoKey(model, keyId);
+  await prisma.providerRateInfo.upsert({ where: { model: m }, create: { model: m, ...data }, update: data }).catch((e) => logger.warn({ err: (e as Error).message }, 'rate info save failed'));
 }
 
 /** A 429 happened: remember what Groq said, and stop sending to this model until it reopens. */
-export async function recordRateLimit(model: string, h: Headers, body: string | undefined, waitMs: number): Promise<void> {
-  blocked.set(model, Date.now() + waitMs);
+export async function recordRateLimit(model: string, h: Headers, body: string | undefined, waitMs: number, keyId?: string): Promise<void> {
+  // Le 429 ne ferme QUE la clé concernée : les autres clés continuent de servir.
+  for (const k of keyId === undefined ? keysOrVirtual().map((x) => x.id) : [keyId]) blocked.set(slot(k, model), Date.now() + waitMs);
   const kind = parseLimitKind(body);
-  logger.warn({ model, waitMs, kind, message: body?.slice(0, 300) }, 'provider rate limit (429)');
-  await recordHeaders(model, h);
+  logger.warn({ model, keyId, waitMs, kind, message: body?.slice(0, 300) }, 'provider rate limit (429)');
+  await recordHeaders(model, h, keyId);
   const data = { lastLimitHit: kind ?? 'limite de débit', lastError: body?.slice(0, 500), lastLimitAt: new Date(), blockedUntil: new Date(Date.now() + waitMs) };
-  await prisma.providerRateInfo.upsert({ where: { model }, create: { model, ...data }, update: data }).catch(() => undefined);
+  const m = infoKey(model, keyId);
+  await prisma.providerRateInfo.upsert({ where: { model: m }, create: { model: m, ...data }, update: data }).catch(() => undefined);
 }
 
 /** A manual "Reprendre" overrides our own pause: if the provider is still closed it answers 429 again and we re-pause. */
@@ -222,8 +245,12 @@ export function resetLimiterState() {
 
 /* ------------------------------ snapshot for the dashboard ------------------------------ */
 export interface WindowSnapshot { key: string; label: string; limit: number; safeLimit: number; used: number; remaining: number; resetsAt: string | null; source: 'estimate' }
+export interface KeySnapshot { label: string; invalid: boolean; availableNow: boolean; nextAvailableAt: string | null; windows: WindowSnapshot[] }
 export interface ModelSnapshot {
   model: string; kind: 'transcription' | 'llm'; role: 'primary' | 'fallback';
+  /** Nombre de clés : les fenêtres ci-dessous sont déjà CUMULÉES (limite d'une clé × nombre de clés). */
+  keyCount: number;
+  perKey: KeySnapshot[];
   windows: WindowSnapshot[];
   availableNow: boolean; nextAvailableAt: string | null; limiting: string | null;
   reported: { limitRequestsDay: number | null; remainingRequestsDay: number | null; limitTokensMinute: number | null; remainingTokensMinute: number | null; observedAt: string; lastLimitHit: string | null; lastError: string | null; lastLimitAt: string | null; blockedUntil: string | null } | null;
@@ -231,6 +258,7 @@ export interface ModelSnapshot {
 
 export async function snapshot(): Promise<ModelSnapshot[]> {
   const now = Date.now();
+  const keys = keysOrVirtual();
   const defs = [
     ...transcriptionModels().map((model, i) => ({ model, kind: 'transcription' as const, role: i === 0 ? ('primary' as const) : ('fallback' as const), probe: { audioSeconds: 60 } })),
     ...generationModels().map((model, i) => ({ model, kind: 'llm' as const, role: i === 0 ? ('primary' as const) : ('fallback' as const), probe: { tokens: 3000 } })),
@@ -239,23 +267,45 @@ export async function snapshot(): Promise<ModelSnapshot[]> {
   const out: ModelSnapshot[] = [];
   for (const d of defs) {
     const limits = limitsFor(d.model);
-    const evs = await events(d.model, now);
-    const windows: WindowSnapshot[] = [];
-    for (const w of WINDOWS) {
-      const lim = limits[w.key];
-      if (lim === undefined) continue;
-      const inWin = evs.filter((e) => e.at > now - w.ms);
-      const used = Math.round(inWin.reduce((a, e) => a + amount(e, w.metric), 0));
-      windows.push({ key: w.key, label: w.label, limit: lim, safeLimit: Math.floor(lim * env.AI_LIMIT_MARGIN), used, remaining: Math.max(0, lim - used), resetsAt: inWin.length ? new Date(inWin[0]!.at + w.ms).toISOString() : null, source: 'estimate' });
+    const perKey: KeySnapshot[] = [];
+    let bestWait = Infinity;
+    let bestLimiting: string | null = null;
+    for (const key of keys) {
+      const evs = await events(d.model, key, now);
+      const windows: WindowSnapshot[] = [];
+      for (const w of WINDOWS) {
+        const lim = limits[w.key];
+        if (lim === undefined) continue;
+        const inWin = evs.filter((e) => e.at > now - w.ms);
+        const used = Math.round(inWin.reduce((a2, e) => a2 + amount(e, w.metric), 0));
+        windows.push({ key: w.key, label: w.label, limit: lim, safeLimit: Math.floor(lim * env.AI_LIMIT_MARGIN), used, remaining: Math.max(0, lim - used), resetsAt: inWin.length ? new Date(inWin[0]!.at + w.ms).toISOString() : null, source: 'estimate' });
+      }
+      const ev = await evaluate(d.model, { requests: 1, ...d.probe }, now, key);
+      if (ev.wait < bestWait) { bestWait = ev.wait; bestLimiting = ev.limiting ?? null; }
+      perKey.push({
+        label: key.label, invalid: isKeyDead(key.id, now), availableNow: ev.wait === 0,
+        nextAvailableAt: ev.wait > 0 && Number.isFinite(ev.wait) ? new Date(now + ev.wait).toISOString() : null, windows,
+      });
     }
-    const ev = await evaluate(d.model, { requests: 1, ...d.probe }, now);
+    // Quota TOTAL = somme des quotas de chaque clé (N clés = N fois la capacité).
+    const windows: WindowSnapshot[] = WINDOWS.flatMap((w) => {
+      const rows = perKey.map((k) => k.windows.find((x) => x.key === w.key)).filter((x): x is WindowSnapshot => Boolean(x));
+      if (!rows.length) return [];
+      const resets = rows.map((r) => r.resetsAt).filter((x): x is string => Boolean(x)).sort();
+      return [{
+        key: w.key, label: w.label, source: 'estimate' as const,
+        limit: rows.reduce((a2, r) => a2 + r.limit, 0), safeLimit: rows.reduce((a2, r) => a2 + r.safeLimit, 0),
+        used: rows.reduce((a2, r) => a2 + r.used, 0), remaining: rows.reduce((a2, r) => a2 + r.remaining, 0), resetsAt: resets[0] ?? null,
+      }];
+    });
     const info = infos.get(d.model);
     out.push({
-      model: d.model, kind: d.kind, role: d.role, windows,
-      availableNow: ev.wait === 0, nextAvailableAt: ev.wait > 0 && Number.isFinite(ev.wait) ? new Date(now + ev.wait).toISOString() : null, limiting: ev.wait > 0 ? (ev.limiting ?? null) : null,
+      model: d.model, kind: d.kind, role: d.role, keyCount: keys.length, perKey, windows,
+      availableNow: bestWait === 0, nextAvailableAt: bestWait > 0 && Number.isFinite(bestWait) ? new Date(now + bestWait).toISOString() : null, limiting: bestWait > 0 ? bestLimiting : null,
       reported: info ? {
         limitRequestsDay: info.limitRequestsDay, remainingRequestsDay: info.remainingRequestsDay, limitTokensMinute: info.limitTokensMinute, remainingTokensMinute: info.remainingTokensMinute,
-        observedAt: info.observedAt.toISOString(), lastLimitHit: info.lastLimitHit, lastError: info.lastError, lastLimitAt: info.lastLimitAt?.toISOString() ?? null, blockedUntil: info.blockedUntil && info.blockedUntil.getTime() > now ? info.blockedUntil.toISOString() : null,
+        observedAt: info.observedAt.toISOString(), lastLimitHit: info.lastLimitHit, lastError: info.lastError, lastLimitAt: info.lastLimitAt?.toISOString() ?? null,
+        blockedUntil: info.blockedUntil && info.blockedUntil.getTime() > now ? info.blockedUntil.toISOString() : null,
       } : null,
     });
   }
