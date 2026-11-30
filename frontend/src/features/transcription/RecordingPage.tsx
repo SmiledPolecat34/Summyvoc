@@ -15,9 +15,10 @@ import { FlashcardsTab } from '../flashcards/FlashcardsTab';
 import { ChatPanel } from '../chat/ChatPanel';
 import { ExportsTab } from '../exports/ExportsTab';
 import { flatFolders, folderLabel } from '../dashboard/folderTree';
+import { fmtBytes } from '../storage/storage';
 
 type Tab = 'overview' | 'transcript' | 'summary' | 'study' | 'quiz' | 'flashcards' | 'chat' | 'versions' | 'exports';
-interface Detail { recording: Recording; documents: DocSummary[]; jobs: Job[]; exports: ExternalExport[]; folder: Folder | null }
+interface Detail { recording: Recording; documents: DocSummary[]; jobs: Job[]; exports: ExternalExport[]; folder: Folder | null; audio?: { bytes: number; expiresAt: string } | null }
 
 const SOURCE: Record<string, string> = { MICROPHONE: 'Microphone', SYSTEM: 'Audio système', TAB: 'Onglet', MIC_SYSTEM: 'Micro + système', IMPORT: 'Import de fichier', DOCUMENT: 'Document PDF' };
 
@@ -50,7 +51,7 @@ export default function RecordingPage() {
 
   if (q.isLoading) return <div className="space-y-3"><Skeleton className="h-8 w-80" /><Skeleton className="h-64 w-full" /></div>;
   if (q.isError || !q.data) return <p role="alert" className="text-danger">{errMsg(q.error)}</p>;
-  const { recording: r, documents, jobs, exports } = q.data;
+  const { recording: r, documents, jobs, exports, audio } = q.data;
   const done = r.status === 'COMPLETED';
   const activeJob = jobs.find((j) => j.status === 'RUNNING' || j.status === 'QUEUED');
   const notion = exports.filter((e) => e.provider === 'notion');
@@ -109,6 +110,7 @@ export default function RecordingPage() {
                   <li key={String(t)}><button onClick={() => setTab(t as Tab)} className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-sunken"><span>{String(label)}</span>{d ? <Badge tone="ok">v{(d as DocSummary).version}{(d as DocSummary).userEdited ? ' · modifié' : ''}</Badge> : <Badge>Non généré</Badge>}</button></li>
                 ))}
               </ul>
+              {audio && <AudioPanel recordingId={id} audio={audio} />}
             </div>
             <aside className="space-y-4 text-sm">
               <label className="block"><span className="mb-1 block text-xs font-medium text-muted">Dossier</span>
@@ -129,6 +131,35 @@ export default function RecordingPage() {
         {tab === 'exports' && <ExportsTab recordingId={id} title={r.title} ready={done} />}
       </div>
     </>
+  );
+}
+
+/** Audio conservé dans le cloud après la transcription : téléchargeable, supprimable à tout moment, supprimé automatiquement à l'échéance. */
+function AudioPanel({ recordingId, audio }: { recordingId: string; audio: { bytes: number; expiresAt: string } }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const del = useMutation({
+    mutationFn: () => api(`/recordings/${recordingId}/audio`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast('Audio supprimé : la transcription est conservée', 'ok');
+      void qc.invalidateQueries({ queryKey: ['recording', recordingId] });
+      void qc.invalidateQueries({ queryKey: ['storage'] });
+    },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+  const ask = async () => {
+    if (await confirm({ title: 'Supprimer l’audio ?', message: <>Le fichier audio ({fmtBytes(audio.bytes)}) sera supprimé du cloud. La transcription et tout ce qui en découle sont <b>conservés</b>, mais vous ne pourrez plus télécharger l’audio.</>, confirmLabel: 'Supprimer l’audio' })) del.mutate();
+  };
+  return (
+    <section aria-label="Audio conservé" className="rounded-lg border border-line bg-surface p-4">
+      <h2 className="font-medium">Audio conservé · {fmtBytes(audio.bytes)}</h2>
+      <p className="mt-1 text-muted">Supprimé automatiquement le {fmtDate(audio.expiresAt)}. Vous pouvez le télécharger ou le supprimer avant.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <a href={`/api/recordings/${recordingId}/audio`} className="inline-flex min-h-8 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-sunken"><Download className="size-4" aria-hidden />Télécharger l’audio</a>
+        <Button size="sm" loading={del.isPending} onClick={() => void ask()}><Trash2 className="size-4" aria-hidden />Supprimer l’audio</Button>
+      </div>
+    </section>
   );
 }
 

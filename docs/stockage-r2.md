@@ -8,32 +8,45 @@ l'audio est copié dans un stockage externe dès le début du traitement et réc
 
 | Quoi | Quand | Disparaît |
 |---|---|---|
-| Le fichier importé (`recordings/<id>/source.*`) | Au début du traitement | Dès la fin de la transcription, ou à la suppression de l'enregistrement |
-| Les segments d'un enregistrement en direct (`recordings/<id>/chunks/*`) | À chaque segment reçu | Idem. Un enregistrement interrompu par un redémarrage est reconstitué depuis ces segments |
-| La copie complète d'un direct (`recordings/<id>/live.webm`) | Au début de la transcription | Idem |
+| Le fichier importé (`recordings/<id>/source.*`) | Au début du traitement | **7 jours au plus après la transcription** (`AUDIO_RETENTION_DAYS`), ou plus tôt si l'utilisateur le supprime, ou avec l'enregistrement |
+| Les segments d'un enregistrement en direct (`recordings/<id>/chunks/*`) | À chaque segment reçu | Dès la fin de la transcription (l'audio complet est alors conservé à leur place). Un enregistrement interrompu par un redémarrage est reconstitué depuis ces segments |
+| La copie complète d'un direct (`recordings/<id>/live.webm`) | Au début de la transcription | Comme le fichier importé |
 
-L'audio n'est donc jamais conservé durablement. Un simple filet de sécurité : si R2 est indisponible, le traitement continue
-sur le disque local (un avertissement est journalisé), comme avant.
+Après la transcription, l'audio reste **écoutable et téléchargeable** (fiche de l'enregistrement et page *Stockage*) jusqu'à
+sa date de suppression automatique, affichée à l'utilisateur. Sans variables `R2_*`, l'audio est supprimé du serveur dès la fin
+de la transcription, comme avant. La sauvegarde reste un filet de sécurité : si R2 est indisponible, le traitement continue sur
+le disque local (un avertissement est journalisé).
+
+## Téléchargement : aucun surcoût Cloudflare
+
+Le bouton « Télécharger l'audio » redirige vers une **adresse R2 signée valable 2 minutes** : le fichier va de R2 au navigateur
+sans passer par Render. Le transfert sortant (egress) de R2 est gratuit ; seule une lecture (opération de classe B, 10 millions
+gratuits par mois) est comptée. Conserver l'audio ne coûte que son stockage, plafonné par les limites ci-dessous.
 
 ## Suppression automatique
 
-- **Fin de transcription** : la copie cloud est supprimée immédiatement (elle ne sert plus à rien).
-- **Fichier inutilisable** (illisible, sans piste audio, trop gros) : supprimée dès l'échec, relancer ne servirait à rien.
-- **Suppression d'un enregistrement** ou **remplacement du fichier** : supprimée aussitôt.
-- **Ménage** (au démarrage puis toutes les heures, `cloud.ts`) : copies d'enregistrements supprimés ou terminés, échecs abandonnés depuis 3 jours, enregistrements ou envois jamais finalisés depuis 24 h. Un traitement en cours (y compris en pause quota) n'est jamais touché.
-- **Règle de cycle de vie du bucket** (voir ci-dessous) : filet de sécurité supplémentaire à 7 jours.
+- **Audio d'une transcription terminée** : conservé `AUDIO_RETENTION_DAYS` jours (7 au plus), puis supprimé par le ménage ci-dessous.
+- **Suppression par l'utilisateur** : à tout moment, depuis la fiche de l'enregistrement (« Supprimer l'audio ») ou la page *Stockage*. La transcription est conservée.
+- **Fichier inutilisable** (illisible, sans piste audio, trop gros) : supprimé dès l'échec, relancer ne servirait à rien.
+- **Suppression d'un enregistrement** ou **remplacement du fichier** : supprimé aussitôt.
+- **Ménage** (au démarrage puis toutes les heures, `cloud.ts`) : audio terminé depuis plus de 7 jours, copies d'enregistrements supprimés, échecs abandonnés depuis 3 jours, enregistrements ou envois jamais finalisés depuis 24 h. Un traitement en cours (y compris en pause quota) n'est jamais touché.
+- **Règle de cycle de vie du bucket** (voir ci-dessous) : filet de sécurité à 7 jours, même si l'application ne tourne pas.
 
 ## Visibilité et limites (éviter tout surcoût)
 
-La page **Stockage** du site affiche à chaque utilisateur sa section **Stockage cloud** : les fichiers audio qui restent
-dans R2 (en attente du fichier, échec, non terminé), leur taille, une jauge, et un bouton **Supprimer** par fichier ou
-**Tout libérer**. Supprimer la copie cloud ne supprime ni l'enregistrement ni sa transcription ; une transcription
-interrompue ne pourra alors reprendre qu'en renvoyant le fichier. La copie d'un traitement en cours n'est jamais supprimable.
+La page **Stockage** du site affiche à chaque utilisateur sa section **Stockage cloud** : les fichiers audio conservés dans R2
+(terminés, en attente du fichier, échec, non terminé), leur taille, leur date de suppression automatique, une jauge, un lien
+**Télécharger**, et un bouton **Supprimer** par fichier ou **Tout libérer**. Supprimer la copie cloud ne supprime ni
+l'enregistrement ni sa transcription ; une transcription interrompue ne pourra alors reprendre qu'en renvoyant le fichier.
+La copie d'un traitement en cours n'est jamais supprimable.
+
+L'audio conservé compte dans la limite de l'utilisateur : en l'atteignant, il doit supprimer des fichiers pour importer à nouveau.
 
 | Variable | Défaut | Effet |
 |---|---|---|
-| `R2_USER_LIMIT_MB` | 500 | Au-delà, **les nouveaux imports, envois et enregistrements de cet utilisateur sont bloqués** (erreur `CLOUD_FULL`) jusqu'à ce qu'il libère de la place. Alerte à 80 % |
-| `R2_TOTAL_LIMIT_MB` | 9000 | Plafond du bucket entier (palier gratuit R2 : 10 Go). Au-delà, **les nouveaux imports de tous** sont refusés (erreur `CLOUD_SERVICE_FULL`, HTTP 503) pour ne jamais dépasser le gratuit |
+| `AUDIO_RETENTION_DAYS` | 7 (max 7) | Durée de conservation de l'audio après la transcription. Ne dépassez pas la règle de cycle de vie du bucket (7 jours) |
+| `R2_USER_LIMIT_MB` | 500 | Au-delà, **les nouveaux imports, envois et enregistrements de cet utilisateur sont bloqués** (erreur `CLOUD_FULL`) jusqu'à ce qu'il libère de la place. Modifiable par personne (Administration → Limites). Alerte à 80 % |
+| `R2_TOTAL_LIMIT_MB` | 9000 | Plafond du bucket entier (palier gratuit R2 : 10 Go de stockage). Au-delà, **les nouveaux imports de tous** sont refusés (erreur `CLOUD_SERVICE_FULL`, HTTP 503) pour ne jamais dépasser le gratuit |
 
 ## Mise en place (une fois, ~5 minutes)
 

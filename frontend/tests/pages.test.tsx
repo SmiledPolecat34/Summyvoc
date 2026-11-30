@@ -314,23 +314,30 @@ describe('stockage', () => {
     // « Tout désélectionner » remet tout à zéro
   });
 
-  it('stockage cloud : liste l’audio en attente, alerte à la limite, et ne libère qu’après confirmation', async () => {
+  it('stockage cloud : liste l’audio conservé, alerte à la limite, et ne libère qu’après confirmation', async () => {
     const cloud = {
-      enabled: true, usedBytes: 1_153_434, limitBytes: MB, serviceUsedPct: 85,
+      enabled: true, usedBytes: 1_153_434, limitBytes: MB, serviceUsedPct: 85, retentionDays: 7,
       items: [
-        { recordingId: 'r3', title: 'Échoué', status: 'FAILED', bytes: 1_153_434, awaitingFile: true, busy: false },
-        { recordingId: 'r9', title: 'En pause quota', status: 'QUOTA_WAIT', bytes: 1000, awaitingFile: false, busy: true },
+        { recordingId: 'r3', title: 'Échoué', status: 'FAILED', bytes: 1_153_434, awaitingFile: true, busy: false, expiresAt: '2026-12-07T10:00:00Z', downloadable: false },
+        { recordingId: 'r9', title: 'En pause quota', status: 'QUOTA_WAIT', bytes: 1000, awaitingFile: false, busy: true, expiresAt: '2026-12-07T10:00:00Z', downloadable: false },
+        { recordingId: 'r1', title: 'Gros cours', status: 'COMPLETED', bytes: 500, awaitingFile: false, busy: false, expiresAt: '2026-12-07T10:00:00Z', downloadable: true },
       ],
     };
     const calls = mockApi({ 'GET /auth/me': USER, 'GET /storage': { ...data(MB), cloud }, 'POST /storage/cloud/release': { released: 1, skipped: 0, cloud: { enabled: true, usedBytes: 0, limitBytes: MB, serviceUsedPct: 0, items: [] } } });
     renderPage(<StoragePage />);
     const section = await screen.findByRole('region', { name: 'Stockage cloud' });
-    expect(section).toHaveTextContent('supprimé automatiquement dès qu’elle est terminée');
+    expect(section).toHaveTextContent('supprimé automatiquement 7 jours au plus après la transcription');
+    expect(section).toHaveTextContent('Vous pouvez le supprimer avant');
     expect(section).toHaveTextContent('Limite atteinte : vos nouveaux imports sont bloqués');
     expect(section).toHaveTextContent('rempli à 85 %');
     expect(section).toHaveTextContent('En attente du fichier audio');
-    expect(section).toHaveTextContent('supprimé automatiquement à la fin'); // le traitement en cours
+    expect(section).toHaveTextContent('suppressible une fois la transcription terminée'); // le traitement en cours
+    expect(section).toHaveTextContent('Supprimé automatiquement le'); // audio d'une transcription terminée : date d'expiration
     expect(within(section).getByRole('progressbar', { name: 'Stockage cloud utilisé' })).toHaveAttribute('aria-valuenow', '100');
+    // Téléchargement possible seulement pour l'audio d'une transcription terminée (lien direct, aucun JavaScript).
+    const links = within(section).getAllByRole('link', { name: 'Télécharger' });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', '/api/recordings/r1/audio');
     const [free, busy] = within(section).getAllByRole('button', { name: 'Supprimer' });
     expect(busy).toBeDisabled(); // jamais la copie d'un traitement en cours
     await userEvent.click(free!);

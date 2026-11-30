@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { enqueue } from '../src/modules/jobs/queue.js';
 import { setBlobStore, type BlobStore } from '../src/modules/storage/blob.js';
 import { sweepCloud } from '../src/modules/storage/cloud.js';
@@ -11,9 +11,10 @@ import { drainQueue, H, installNetworkStubs, login, makeMedia, makeUser, post, p
 /** Stockage durable simulé en mémoire : mêmes opérations que R2, sans réseau. */
 function memoryStore() {
   const objects = new Map<string, Buffer>();
+  const times = new Map<string, number>(); // date d'écriture de chaque objet
   const puts: string[] = [];
   const store: BlobStore = {
-    async put(key, source) { puts.push(key); objects.set(key, typeof source === 'string' ? readFileSync(source) : Buffer.from(source)); },
+    async put(key, source) { puts.push(key); times.set(key, Date.now()); objects.set(key, typeof source === 'string' ? readFileSync(source) : Buffer.from(source)); },
     async get(key, dest) {
       const b = objects.get(key);
       if (!b) return false;
@@ -24,7 +25,8 @@ function memoryStore() {
     async read(key) { return objects.get(key) ?? null; },
     async exists(key) { return objects.has(key); },
     async list(prefix) { return [...objects.keys()].filter((k) => k.startsWith(prefix)); },
-    async listSizes(prefix) { return [...objects].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.length })); },
+    async listSizes(prefix) { return [...objects].filter(([k]) => k.startsWith(prefix)).map(([key, b]) => ({ key, size: b.length, modified: times.get(key) ?? Date.now() })); },
+    async signedUrl(key, { filename, ttlSec }) { return `https://r2.test/${key}?filename=${encodeURIComponent(filename)}&ttl=${ttlSec}`; },
     async removePrefix(prefix) { for (const k of [...objects.keys()]) if (k.startsWith(prefix)) objects.delete(k); },
   };
   return { store, objects, puts };
@@ -43,6 +45,12 @@ beforeAll(async () => {
   setBlobStore(mem.store);
   await startWorker();
 });
+afterEach(() => {
+  // L'audio terminé est conservé : on repart d'un stockage vide pour que les limites d'un test n'influencent pas le suivant.
+  mem.objects.clear();
+  mem.puts.length = 0;
+  setBlobStore(mem.store); // invalide aussi la mesure mise en cache
+});
 afterAll(async () => {
   await stopWorker();
   setBlobStore(null);
@@ -53,13 +61,62 @@ const keysOf = (id: string) => [...mem.objects.keys()].filter((k) => k.startsWit
 const statusOf = async (id: string) => (await alice.get(`/api/recordings/${id}`)).body.recording.status as string;
 
 describe('stockage durable de l’audio', () => {
-  it('met l’audio à l’abri au début du traitement, puis le supprime une fois la transcription terminée', async () => {
+  it('met l’audio à l’abri au début du traitement et le conserve une fois la transcription terminée', async () => {
     const res = await alice.post('/api/recordings/import').set(H).attach('file', makeMedia('wav'));
     const id = res.body.recording.id as string;
     await drainQueue();
     expect(await statusOf(id)).toBe('COMPLETED');
     expect(mem.puts).toContain(`recordings/${id}/source.wav`);
-    expect(keysOf(id)).toEqual([]); // plus rien de conservé : l'audio n'est gardé que le temps du traitement
+    expect(keysOf(id)).toEqual([`recordings/${id}/source.wav`]); // conservé (7 jours au plus), pas supprimé automatiquement
+    expect(existsSync(recordingDir(id))).toBe(false); // mais le disque local est libéré
+  });
+
+  it('après la transcription, l’audio est téléchargeable par lien direct R2 et la fiche indique sa date de suppression', async () => {
+    const id = (await alice.post('/api/recordings/import').set(H).attach('file', makeMedia('wav'))).body.recording.id as string;
+    await drainQueue();
+    const { audio } = (await alice.get(`/api/recordings/${id}`)).body;
+    expect(audio.bytes).toBeGreaterThan(0);
+    const days = (new Date(audio.expiresAt).getTime() - Date.now()) / 86400e3;
+    expect(days).toBeGreaterThan(6.9);
+    expect(days).toBeLessThanOrEqual(7);
+
+    const dl = await alice.get(`/api/recordings/${id}/audio`).set(H);
+    expect(dl.status).toBe(302); // redirection vers R2 : le fichier ne transite pas par le serveur
+    expect(dl.headers.location).toContain(`recordings/${id}/source.wav`);
+    expect(dl.headers.location).toContain('ttl=120'); // lien valable 2 minutes
+  });
+
+  it('on peut supprimer l’audio seul : l’enregistrement et sa transcription restent', async () => {
+    const id = (await alice.post('/api/recordings/import').set(H).attach('file', makeMedia('wav'))).body.recording.id as string;
+    await drainQueue();
+    const segments = await prisma.transcriptSegment.count({ where: { recordingId: id } });
+    expect(segments).toBeGreaterThan(0);
+    expect((await alice.delete(`/api/recordings/${id}/audio`).set(H)).status).toBe(204);
+    expect(keysOf(id)).toEqual([]);
+    expect(await prisma.transcriptSegment.count({ where: { recordingId: id } })).toBe(segments);
+    expect((await alice.get(`/api/recordings/${id}`)).body.audio).toBeNull();
+    expect((await alice.get(`/api/recordings/${id}/audio`).set(H)).status).toBe(404);
+    expect((await alice.delete(`/api/recordings/${id}/audio`).set(H)).status).toBe(404); // déjà supprimé
+  });
+
+  it('l’audio d’une autre personne n’est ni téléchargeable ni supprimable', async () => {
+    const id = (await alice.post('/api/recordings/import').set(H).attach('file', makeMedia('wav'))).body.recording.id as string;
+    await drainQueue();
+    await makeUser('voisin@test.io');
+    const voisin = await login('voisin@test.io');
+    expect((await voisin.get(`/api/recordings/${id}/audio`).set(H)).status).toBe(404);
+    expect((await voisin.delete(`/api/recordings/${id}/audio`).set(H)).status).toBe(404);
+    expect(keysOf(id)).toHaveLength(1);
+  });
+
+  it('l’audio d’un traitement en cours ne peut pas être supprimé', async () => {
+    const rec = await prisma.recording.create({ data: { userId: aliceId, title: 'En cours', status: 'QUOTA_WAIT' } });
+    await prisma.processingJob.create({ data: { userId: aliceId, recordingId: rec.id, type: 'TRANSCRIBE', status: 'WAITING_QUOTA', runAfter: new Date(Date.now() + 86400e3), payload: { sourcePath: '/x' } } });
+    mem.objects.set(`recordings/${rec.id}/source.wav`, Buffer.alloc(10));
+    setBlobStore(mem.store);
+    expect((await alice.delete(`/api/recordings/${rec.id}/audio`).set(H)).status).toBe(409);
+    expect(keysOf(rec.id)).toHaveLength(1);
+    await prisma.processingJob.deleteMany({ where: { recordingId: rec.id } });
   });
 
   it('un fichier local disparu (redémarrage) est restauré depuis le stockage durable, sans réimport', async () => {
@@ -68,7 +125,7 @@ describe('stockage durable de l’audio', () => {
     await enqueue({ userId: aliceId, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath: join(recordingDir(rec.id), 'source.wav'), language: null } });
     await drainQueue();
     expect(await statusOf(rec.id)).toBe('COMPLETED');
-    expect(keysOf(rec.id)).toEqual([]);
+    expect(keysOf(rec.id)).toEqual([`recordings/${rec.id}/source.wav`]); // restauré, transcrit, puis conservé
   });
 
   it('sans copie durable, un fichier perdu reste signalé honnêtement (attente du fichier)', async () => {
@@ -107,7 +164,8 @@ describe('stockage durable de l’audio', () => {
     expect((await post(alice, `/api/recordings/${id}/finalize`, { durationSec: 4 })).status).toBe(202);
     await drainQueue();
     expect(await statusOf(id)).toBe('COMPLETED');
-    expect(keysOf(id)).toEqual([]);
+    // L'audio complet reconstitué est conservé ; les segments, devenus inutiles, sont supprimés (pas de son en double).
+    expect(keysOf(id)).toEqual([`recordings/${id}/live.webm`]);
   });
 
   it('supprimer un enregistrement efface aussi sa copie durable', async () => {
@@ -206,7 +264,7 @@ describe('stockage cloud : visibilité, limites et ménage automatique', () => {
     await drainQueue();
   });
 
-  it('le ménage supprime les copies terminées ou abandonnées, jamais un traitement en cours ni un échec récent', async () => {
+  it('le ménage supprime l’audio terminé après 7 jours (pas avant), les échecs abandonnés, jamais un traitement en cours ni un échec récent', async () => {
     const done = await prisma.recording.create({ data: { userId: aliceId, title: 'Terminé', status: 'COMPLETED' } });
     const fresh = await failedRec('Échec récent');
     const old = await failedRec('Échec ancien');
@@ -215,15 +273,20 @@ describe('stockage cloud : visibilité, limites et ménage automatique', () => {
     for (const r of [done, fresh, old, oldBusy]) mem.objects.set(`recordings/${r.id}/source.wav`, Buffer.alloc(10));
     refreshUsage();
 
-    await sweepCloud(); // maintenant : seul le terminé disparaît
-    expect(keysOf(done.id)).toEqual([]);
+    await sweepCloud(); // maintenant : rien ne disparaît, l'audio terminé est conservé 7 jours
+    expect(keysOf(done.id)).toHaveLength(1);
     expect(keysOf(fresh.id)).toHaveLength(1);
     expect(keysOf(old.id)).toHaveLength(1);
 
-    await sweepCloud(new Date(Date.now() + 4 * 86400e3)); // dans 4 jours : l'échec abandonné disparaît aussi
+    await sweepCloud(new Date(Date.now() + 4 * 86400e3)); // dans 4 jours : l'échec abandonné disparaît, l'audio terminé reste
+    expect(keysOf(done.id)).toHaveLength(1);
     expect(keysOf(fresh.id)).toEqual([]);
     expect(keysOf(old.id)).toEqual([]);
     expect(keysOf(oldBusy.id)).toHaveLength(1); // son traitement est encore actif
+
+    await sweepCloud(new Date(Date.now() + 8 * 86400e3)); // dans 8 jours : l'audio terminé expire
+    expect(keysOf(done.id)).toEqual([]);
+    expect(keysOf(oldBusy.id)).toHaveLength(1);
 
     await prisma.processingJob.deleteMany({ where: { recordingId: oldBusy.id } });
     await prisma.recording.deleteMany({ where: { id: { in: [done.id, fresh.id, old.id, oldBusy.id] } } });

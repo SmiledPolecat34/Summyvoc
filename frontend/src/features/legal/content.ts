@@ -73,7 +73,7 @@ export const LEGAL: LegalDoc[] = [
       { h: 'Ce que fait Summyvoc', ul: [
         'Avant chaque enregistrement, vous devez cocher que les participants ont été informés.',
         'Seul le son est capté. Lors d’un partage d’écran ou d’onglet, la vidéo est ignorée immédiatement et jamais conservée.',
-        'L’audio est supprimé du serveur après la transcription.',
+        'L’audio est supprimé du serveur au plus tard 7 jours après la transcription (vous pouvez le réécouter ou le télécharger d’ici là) ; vous pouvez le supprimer à tout moment.',
       ] },
       { h: 'Message type à copier', p: ['Bonjour à tous, je vais enregistrer cette réunion pour en produire un compte rendu écrit. L’audio est transcrit par un service d’intelligence artificielle puis supprimé ; seul le texte est conservé, uniquement accessible à moi-même, jusqu’à ce que je le supprime. Si quelqu’un s’y oppose, dites-le maintenant et je n’enregistrerai pas.'] },
     ],

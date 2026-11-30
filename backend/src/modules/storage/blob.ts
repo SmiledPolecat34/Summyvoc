@@ -5,6 +5,7 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '../../config/env.js';
 import { logger } from '../../shared/core.js';
 
@@ -12,8 +13,9 @@ import { logger } from '../../shared/core.js';
  * Stockage durable de l'audio source (Cloudflare R2, compatible S3).
  *
  * Le disque de Render est éphémère : sans cela, un redémarrage, un déploiement ou une mise en veille efface l'audio avant
- * la fin de la transcription. L'objet n'est conservé que le temps du traitement : il est supprimé dès que la transcription
- * est terminée, ou que l'enregistrement est supprimé (voir `removeRecordingDir`).
+ * la fin de la transcription. Une fois la transcription terminée, l'audio reste disponible (écoute/téléchargement) pendant
+ * `AUDIO_RETENTION_DAYS` jours au plus (7), puis il est supprimé ; l'utilisateur peut le supprimer quand il veut, et il l'est
+ * aussi avec l'enregistrement (voir `removeRecordingDir`). La règle de cycle de vie du bucket applique la même durée.
  *
  * Tout est optionnel : sans variables R2_*, rien ne change (disque local seul). Une panne de R2 n'interrompt jamais un
  * traitement : la sauvegarde est un filet de sécurité, jamais un point de passage obligé.
@@ -26,7 +28,9 @@ export interface BlobStore {
   exists(key: string): Promise<boolean>;
   list(prefix: string): Promise<string[]>;
   /** Comme `list`, avec la taille de chaque objet (mesure du stockage utilisé). */
-  listSizes(prefix: string): Promise<{ key: string; size: number }[]>;
+  listSizes(prefix: string): Promise<{ key: string; size: number; modified: number }[]>;
+  /** Adresse de téléchargement directe (courte durée) : le fichier ne transite pas par le serveur. */
+  signedUrl(key: string, opts: { filename: string; ttlSec: number }): Promise<string>;
   removePrefix(prefix: string): Promise<void>;
 }
 
@@ -48,11 +52,11 @@ function s3Store(): BlobStore | null {
   });
   const Bucket = R2_BUCKET;
   const listSizes = async (prefix: string) => {
-    const objects: { key: string; size: number }[] = [];
+    const objects: { key: string; size: number; modified: number }[] = [];
     let token: string | undefined;
     do {
       const out = await client.send(new ListObjectsV2Command({ Bucket, Prefix: prefix, ContinuationToken: token }));
-      for (const o of out.Contents ?? []) if (o.Key) objects.push({ key: o.Key, size: o.Size ?? 0 });
+      for (const o of out.Contents ?? []) if (o.Key) objects.push({ key: o.Key, size: o.Size ?? 0, modified: o.LastModified?.getTime() ?? Date.now() });
       token = out.IsTruncated ? out.NextContinuationToken : undefined;
     } while (token);
     return objects;
@@ -94,6 +98,12 @@ function s3Store(): BlobStore | null {
     },
     list,
     listSizes,
+    async signedUrl(key, { filename, ttlSec }) {
+      // Téléchargement direct depuis R2 : le transfert sortant de R2 est gratuit, et seule une lecture (classe B) est comptée.
+      const ascii = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+      const disposition = `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+      return getSignedUrl(client, new GetObjectCommand({ Bucket, Key: key, ResponseContentDisposition: disposition }), { expiresIn: ttlSec });
+    },
     async removePrefix(prefix) {
       const keys = await list(prefix);
       for (let i = 0; i < keys.length; i += 1000) {
@@ -118,21 +128,24 @@ const warn = (what: string, recordingId: string, e: unknown) => logger.warn({ re
 
 /* ------------------------------ mesure du stockage utilisé ------------------------------ */
 const USAGE_TTL_MS = 30_000;
-let usageCache: { at: number; map: Map<string, number> } | null = null;
+export type AudioUsage = { bytes: number; /** Date (ms) de la dernière écriture d'un objet de l'enregistrement. */ modified: number };
+let usageCache: { at: number; map: Map<string, AudioUsage> } | null = null;
 
 /**
  * Octets conservés dans le stockage durable, par enregistrement (mesure mise en cache 30 s : un listage coûte une opération R2).
  * `null` si le stockage n'est pas configuré ou injoignable.
  */
-export async function cloudUsage(fresh = false): Promise<Map<string, number> | null> {
+export async function cloudUsage(fresh = false): Promise<Map<string, AudioUsage> | null> {
   const s = getStore();
   if (!s) return null;
   if (!fresh && usageCache && Date.now() - usageCache.at < USAGE_TTL_MS) return usageCache.map;
   try {
-    const map = new Map<string, number>();
-    for (const { key, size } of await s.listSizes('recordings/')) {
+    const map = new Map<string, AudioUsage>();
+    for (const { key, size, modified } of await s.listSizes('recordings/')) {
       const id = key.split('/')[1];
-      if (id) map.set(id, (map.get(id) ?? 0) + size);
+      if (!id) continue;
+      const cur = map.get(id);
+      map.set(id, { bytes: (cur?.bytes ?? 0) + size, modified: Math.max(cur?.modified ?? 0, modified) });
     }
     usageCache = { at: Date.now(), map };
     return map;
@@ -199,6 +212,42 @@ export async function blobAvailable(recordingId: string, sourcePath: string): Pr
   } catch {
     return false;
   }
+}
+
+/**
+ * Fin de transcription : l'audio complet est conservé (écoute, téléchargement, 7 jours au plus) ; les segments d'un
+ * enregistrement en direct, devenus inutiles, sont supprimés pour ne pas stocker le son en double.
+ */
+export async function finishAudio(recordingId: string): Promise<void> {
+  const s = getStore();
+  if (!s) return;
+  try {
+    // On ne supprime les segments que si l'audio complet est bien à l'abri (sinon ils restent le seul filet).
+    const keys = await s.list(prefixOf(recordingId));
+    const chunkPrefix = keyOf(recordingId, 'chunks/');
+    if (keys.some((k) => !k.startsWith(chunkPrefix))) await s.removePrefix(chunkPrefix);
+  } catch (e) {
+    warn('nettoyage des segments impossible', recordingId, e);
+  }
+  usageCache = null;
+}
+
+/** Clé de l'audio complet d'un enregistrement (hors segments), ou `null` s'il n'est pas conservé. */
+async function audioKey(recordingId: string): Promise<string | null> {
+  const s = getStore();
+  if (!s) return null;
+  const chunkPrefix = keyOf(recordingId, 'chunks/');
+  return (await s.list(prefixOf(recordingId))).find((k) => !k.startsWith(chunkPrefix)) ?? null;
+}
+
+/** Adresse de téléchargement directe de l'audio conservé (valable 2 minutes), ou `null` s'il n'existe plus. */
+export async function audioDownloadUrl(recordingId: string, title: string): Promise<string | null> {
+  const s = getStore();
+  const key = await audioKey(recordingId).catch(() => null);
+  if (!s || !key) return null;
+  const ext = key.match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase() ?? 'audio';
+  const base = title.replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 120) || 'enregistrement';
+  return s.signedUrl(key, { filename: `${base}.${ext}`, ttlSec: 120 });
 }
 
 /** Supprime tout ce qui concerne l'enregistrement (fin de traitement, suppression, remplacement du fichier). */
