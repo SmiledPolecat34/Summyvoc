@@ -389,6 +389,15 @@ describe('administration : signalements', () => {
     { id: 'c', type: 'OTHER', message: 'Question', userAgent: 'x', emailStatus: 'NOT_CONFIGURED', emailError: 'Envoi non configuré sur le serveur (RESEND_API_KEY)', createdAt: '2026-11-30T10:00:00Z', user: { name: 'Nom', email: 'n@example.test' } },
   ];
 
+  it('affiche un script signalé comme texte sans créer de balise HTML exécutable', async () => {
+    const message = 'Il y a un pb de div\n<script>alert("Hello world!")</script>\n<img src=x onerror="alert(1)">';
+    mockApi({ 'GET /auth/me': ADMIN, 'GET /admin/reports': { reports: [{ ...reports[0], message }] } });
+    const { container } = renderPage(<ReportsPanel />);
+    expect(await screen.findByText(/Hello world!/)).toHaveTextContent('<script>alert("Hello world!")</script>');
+    expect(container.querySelector('script')).toBeNull();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
   it('liste les messages avec l’état d’envoi ; le renvoi n’est proposé que si l’e-mail n’est pas parti', async () => {
     mockApi({ 'GET /auth/me': ADMIN, 'GET /admin/reports': { reports } });
     renderPage(<ReportsPanel />);

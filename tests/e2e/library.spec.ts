@@ -76,12 +76,15 @@ test.describe('dossiers', () => {
     const folder = (await (await u.page.request.post('/api/folders', { headers: CSRF, data: { name: 'Lot' } })).json()).folder.id as string;
     expect((await u.page.request.patch(`/api/recordings/${a}`, { headers: CSRF, data: { folderId: folder } })).ok()).toBe(true);
     await u.page.goto('/chat');
+    await u.page.getByRole('button', { name: 'Choisir les sources' }).click();
     await expect(u.page.getByText('(0/50)')).toBeVisible();
     await u.page.getByRole('checkbox', { name: /Dossier Lot \(1 enregistrement\)/ }).check();
     await expect(u.page.getByText('(1/50)')).toBeVisible();
     await u.page.getByText('Source deux').click(); // un fichier en plus du dossier
     await expect(u.page.getByText('(2/50)')).toBeVisible();
-    await expect(u.page.getByText('Interrogez 2 enregistrements')).toBeVisible();
+    await u.page.getByRole('button', { name: 'Utiliser ces sources (2)' }).click();
+    await expect(u.page.getByText(/Appuyez-vous sur 2 sources/)).toBeVisible();
+    await u.page.getByRole('button', { name: '2 sources', exact: true }).click();
     await u.page.getByRole('button', { name: 'Tout désélectionner' }).click();
     await expect(u.page.getByText('(0/50)')).toBeVisible();
     await u.ctx.close();

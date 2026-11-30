@@ -31,7 +31,7 @@ export default function ChatPage() {
 
   const startNew = () => { setPicked([]); setShowHistory(false); nav('/chat'); };
   const history = <div className="min-w-0 space-y-1">
-    <Button className="mb-3 w-full" onClick={startNew}><Plus className="size-4" />Nouvelle conversation</Button>
+    <Button size="sm" className="mb-3 w-full" onClick={startNew}><Plus className="size-4 shrink-0" />Nouvelle conversation</Button>
     {convs.isLoading ? <Skeleton className="h-20 w-full" /> : convs.isError ? <p role="alert" className="text-sm text-danger">{errMsg(convs.error)}</p> : !convs.data?.conversations.length ? <p className="px-2 text-sm text-muted">Aucune conversation.</p> : convs.data.conversations.map((c) => (
       <div key={c.id} className={`group flex min-w-0 items-center rounded-lg ${c.id === id ? 'bg-accent-soft' : 'hover:bg-sunken'}`}>
         <button onClick={() => { setShowHistory(false); nav(`/chat/${c.id}`); }} title={c.title} className="min-w-0 flex-1 truncate px-2.5 py-2.5 text-left text-sm">{c.title}</button>

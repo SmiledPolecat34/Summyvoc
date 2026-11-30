@@ -56,6 +56,11 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }
     expect(userColor).not.toBe(assistantColor);
     await page.getByRole('log').evaluate((el) => { el.scrollTop = 0; });
     await composerFits(page, viewport.height);
+    if (viewport.width === 390) {
+      await page.setViewportSize({ width: 390, height: 420 });
+      await composerFits(page, 420);
+      await page.setViewportSize(viewport);
+    }
     await page.screenshot({ path: `test-results/sumi-${viewport.width}.png` });
     if (viewport.width === 1440) await page.locator('img[src="/favicon.svg"]').first().screenshot({ path: 'test-results/summyvoc-logo.png' });
   });
