@@ -82,8 +82,10 @@ test.describe('changement de mot de passe', () => {
     await page.getByLabel('Retapez le nouveau mot de passe', { exact: true }).fill('Vert-Lumineux-42');
     await page.getByRole('button', { name: 'Modifier', exact: true }).click();
     await expect(page.getByText('Mot de passe modifié')).toBeVisible();
-    await expect(page.getByLabel('Nouveau mot de passe', { exact: true })).toHaveValue('');
+    await expect(page).toHaveURL(/\/consent$/);
     await passGates(page);
+    await page.goto('/settings');
+    await expect(page.getByLabel('Nouveau mot de passe', { exact: true })).toHaveValue('');
     const fresh = await browser.newContext();
     const p2 = await fresh.newPage();
     await submitLogin(p2, email, temp);

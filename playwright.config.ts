@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export const E2E = {
   port: 3100,
-  dbPort: 54332,
+  dbPort: Number(process.env.E2E_DB_PORT ?? 54332),
   adminEmail: 'e2e-admin@example.test',
   adminPassword: 'E2e-Admin-Passw0rd!',
 };

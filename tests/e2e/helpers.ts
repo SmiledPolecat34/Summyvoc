@@ -74,8 +74,25 @@ export async function passGates(page: Page) {
     await page.getByRole('button', { name: 'Accepter et continuer' }).click();
     await page.waitForURL((u) => !u.pathname.startsWith('/consent'));
   }
-  const skip = page.getByRole('button', { name: 'Passer le tutoriel' });
-  if (await skip.isVisible({ timeout: 1500 }).catch(() => false)) await skip.click();
+  const me = await (await page.request.get('/api/auth/me')).json();
+  if (me.user.mustChangePassword) return;
+  await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeVisible();
+  if (!me.user.preferences?.tutorialDone) {
+    const saved = page.waitForResponse((r) => r.url().endsWith('/api/auth/preferences') && r.request().method() === 'PATCH');
+    await page.getByRole('button', { name: 'Passer le tutoriel', exact: true }).click();
+    await saved;
+    await expect(page.getByRole('dialog', { name: 'Tutoriel' })).toHaveCount(0);
+  }
+}
+
+/** Keyboard shortcuts are installed by the hydrated shell, after the initial HTML navigation. */
+export async function openGlobalSearch(page: Page) {
+  await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Recherche globale' });
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 export async function login(page: Page, email: string, password: string) {

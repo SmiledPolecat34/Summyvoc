@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { copyToClipboard } from '../../components/CopyText';
 
 const U = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const L = 'abcdefghijkmnpqrstuvwxyz';
@@ -38,13 +39,14 @@ Quelques repères :
 /** Click anywhere on the block to copy the whole ready-to-send message. */
 export function CredentialsCard({ name, email, password }: { name: string; email: string; password: string }) {
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
   const msg = credentialsMessage(name, email, password);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(msg);
+    setCopyError(false);
+    if (await copyToClipboard(msg)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
-    } catch { /* clipboard unavailable: the text stays selectable */ }
+    } else setCopyError(true);
   };
   return (
     <div>
@@ -52,6 +54,7 @@ export function CredentialsCard({ name, email, password }: { name: string; email
         <pre className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed">{msg}</pre>
         <span className="mt-2 flex items-center gap-1.5 text-xs font-medium text-accent">{copied ? <><Check className="size-3.5" />Message copié</> : <><Copy className="size-3.5" />Cliquer pour copier tout le message</>}</span>
       </button>
+      {copyError && <p role="alert" className="mt-2 text-xs text-danger">La copie automatique est indisponible. Sélectionnez le message pour le copier manuellement.</p>}
       <p className="mt-2 text-xs text-muted">Ce mot de passe n’est affiché qu’ici : copiez-le maintenant. Il est temporaire et devra être changé à la première connexion.</p>
     </div>
   );

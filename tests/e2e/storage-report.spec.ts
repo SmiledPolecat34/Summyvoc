@@ -76,7 +76,7 @@ test.describe('stockage', () => {
     expect((await ap.request.patch(`/api/admin/users/${u.id}`, { headers: CSRF, data: { limits: { storageMb: 0 } } })).ok()).toBe(true);
     await admin.close();
     await u.page.goto('/storage');
-    await expect(u.page.getByRole('status')).toContainText('Stockage plein');
+    await expect(u.page.getByRole('status').filter({ hasText: 'Stockage plein' })).toBeVisible();
     const create = await u.page.request.post('/api/recordings', { headers: CSRF, data: {} });
     expect(create.status()).toBe(413);
     expect((await create.json()).error.code).toBe('STORAGE_FULL');
@@ -93,7 +93,8 @@ test.describe('signalements', () => {
     await expect(u.page.getByRole('radio')).toHaveCount(6);
     const send = u.page.getByRole('button', { name: 'Envoyer' });
     await expect(send).toBeDisabled();
-    await u.page.getByRole('radio', { name: /Idée/ }).check();
+    await u.page.getByText('Idée / amélioration', { exact: true }).click();
+    await expect(u.page.getByRole('radio', { name: /Idée/ })).toBeChecked();
     await u.page.getByLabel(/Votre message/).fill('court');
     await expect(send).toBeDisabled();
     const message = `Ce serait bien de pouvoir exporter les quiz en PDF (${Date.now()}).`;
@@ -112,7 +113,7 @@ test.describe('signalements', () => {
     await expect(item).toBeVisible();
     await expect(item).toContainText('Idée / amélioration');
     await expect(item).toContainText('Signal');
-    await expect(item.getByText('E-mail non configuré')).toBeVisible(); // le serveur de test n'a pas de clé d'envoi
+    await expect(item.getByText('E-mail non configuré', { exact: true })).toBeVisible(); // le serveur de test n'a pas de clé d'envoi
     await expect(item.getByRole('button', { name: 'Renvoyer l’e-mail' })).toBeVisible();
     await item.getByRole('button', { name: `Copier ${u.email}` }).click();
     await expect(a.getByText('Adresse copiée')).toBeVisible();
