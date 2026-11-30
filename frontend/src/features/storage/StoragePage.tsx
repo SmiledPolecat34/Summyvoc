@@ -19,7 +19,7 @@ const PARTS: { key: keyof StorageSummary['breakdown']; label: string; color: str
   { key: 'documents', label: 'Comptes rendus et fiches', color: 'bg-sky-500' },
   { key: 'flashcards', label: 'Flashcards', color: 'bg-violet-500' },
   { key: 'quizzes', label: 'Quiz', color: 'bg-amber-500' },
-  { key: 'chats', label: 'Chat IA', color: 'bg-rose-500' },
+  { key: 'chats', label: 'Sumi', color: 'bg-rose-500' },
   { key: 'other', label: 'Autres (titres, index)', color: 'bg-slate-400' },
 ];
 
@@ -176,7 +176,7 @@ export default function StoragePage() {
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('versions', 'Supprimer l’historique des versions ?', 'Les anciennes versions de vos comptes rendus et fiches seront supprimées. La version actuelle de chaque document est conservée.')}>Supprimer l’historique des versions</Button>
               <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('quizzes', 'Vider tous vos quiz ?', `Tous vos quiz et leurs résultats (${fmtBytes(d.breakdown.quizzes)}) seront supprimés. Vos enregistrements ne sont pas touchés.`)} disabled={d.breakdown.quizzes === 0}>Vider les quiz ({fmtBytes(d.breakdown.quizzes)})</Button>
-              <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('chats', 'Vider toutes vos conversations ?', `Toutes vos conversations de chat IA (${fmtBytes(d.breakdown.chats)}) seront supprimées. Vos enregistrements ne sont pas touchés.`)} disabled={d.breakdown.chats === 0}>Vider les chats ({fmtBytes(d.breakdown.chats)})</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('chats', 'Vider toutes vos conversations ?', `Toutes vos conversations de Sumi (${fmtBytes(d.breakdown.chats)}) seront supprimées. Vos enregistrements ne sont pas touchés.`)} disabled={d.breakdown.chats === 0}>Vider les chats ({fmtBytes(d.breakdown.chats)})</Button>
             </div>
           </section>
 

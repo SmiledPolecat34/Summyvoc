@@ -51,6 +51,18 @@ describe('signalements', () => {
     expect((await post(alice, '/api/reports', { type: 'OTHER', message: 'x'.repeat(3001) })).status).toBe(400);
   });
 
+  it('envoie le script reçu comme du texte inerte, sans balise exécutable dans l’e-mail HTML', async () => {
+    const message = 'Il y a un pb de div, faut fix ca\n<script>alert("Hello world!")</script>\n<img src=x onerror="alert(1)">';
+    const before = mails().length;
+    const response = await post(alice, '/api/reports', { type: 'BUG', message });
+    expect(response.status).toBe(201);
+    const mail = mails().slice(before)[0]!.body as { text: string; html: string };
+    expect(mail.text).toContain(message);
+    expect(mail.html).toContain('&lt;script&gt;alert(&quot;Hello world!&quot;)&lt;/script&gt;');
+    expect(mail.html).toContain('&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
+    expect(mail.html).not.toMatch(/<script\b|<img\b/i);
+  });
+
   it('échec d’envoi : le message est quand même enregistré, puis l’admin peut renvoyer l’e-mail', async () => {
     mode = 'fail';
     const r = await post(alice, '/api/reports', { type: 'SUGGESTION', message: 'Ce serait bien d’exporter les quiz en PDF.' });

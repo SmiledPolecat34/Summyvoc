@@ -10,7 +10,7 @@ test.describe('stockage', () => {
     await expect(u.page.getByRole('heading', { name: 'Stockage', exact: true })).toBeVisible();
     await expect(u.page.getByText(/utilisés sur 100 Mo/)).toBeVisible();
     await expect(u.page.getByRole('navigation', { name: 'Navigation principale' }).locator('xpath=..').getByText(/\/ 100 Mo/)).toBeVisible();
-    for (const label of ['Transcriptions', 'Comptes rendus et fiches', 'Flashcards', 'Quiz', 'Chat IA']) await expect(u.page.getByText(label, { exact: true }).first()).toBeVisible();
+    for (const label of ['Transcriptions', 'Comptes rendus et fiches', 'Flashcards', 'Quiz', 'Sumi']) await expect(u.page.getByText(label, { exact: true }).first()).toBeVisible();
     await expect(u.page.getByRole('row')).toHaveCount(3); // en-tête + 2 enregistrements
     const usedBefore = (await (await u.page.request.get('/api/storage/summary')).json()).usedBytes as number;
     expect(usedBefore).toBeGreaterThan(0);

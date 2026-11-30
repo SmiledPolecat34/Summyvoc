@@ -16,7 +16,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     retry: false,
     staleTime: 60_000,
   });
-  useEffect(() => setUnauthorizedHandler(() => qc.setQueryData(['me'], null)), [qc]);
+  // The setter returns the assigned callback; do not return it as an effect cleanup (StrictMode would log out on mount).
+  useEffect(() => { setUnauthorizedHandler(() => qc.setQueryData(['me'], null)); }, [qc]);
   const value = useMemo<AuthCtx>(
     () => ({
       me: q.data ?? null,

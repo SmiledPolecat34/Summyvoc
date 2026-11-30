@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { Mic } from 'lucide-react';
+import { BrandLogo } from '../../components/BrandLogo';
 import { useAuth, errMsg } from '../../hooks/core';
 import { api } from '../../services/api';
 import { Button, Field, Input, PasswordInput } from '../../components/ui';
@@ -31,8 +31,7 @@ export default function Login() {
     <div className="grid min-h-full place-items-center px-4 py-12">
       <form onSubmit={(e) => void submit(e)} className="w-full max-w-sm space-y-5">
         <div className="mb-8 flex items-center gap-2.5">
-          <span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-ink"><Mic className="size-5" aria-hidden /></span>
-          <span className="text-lg font-semibold tracking-tight">Summyvoc</span>
+          <BrandLogo className="text-lg" markClassName="size-10" />
         </div>
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Connexion</h1>

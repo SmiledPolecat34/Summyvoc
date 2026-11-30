@@ -7,10 +7,11 @@ import type { ChatMsg, ChatSource } from '../../services/types';
 import { errMsg, fmtPos, useToast } from '../../hooks/core';
 import { Button, Skeleton } from '../../components/ui';
 import { Markdown } from '../../components/Markdown';
+import { BrandMark } from '../../components/BrandLogo';
 
-interface Props { recordingIds: string[]; conversationId?: string | null; disabled?: boolean; onConversation?: (id: string) => void }
+interface Props { recordingIds: string[]; conversationId?: string | null; disabled?: boolean; fullHeight?: boolean; showHistory?: boolean; onConversation?: (id: string) => void }
 
-export function ChatPanel({ recordingIds, conversationId, disabled, onConversation }: Props) {
+export function ChatPanel({ recordingIds, conversationId, disabled, fullHeight, showHistory = true, onConversation }: Props) {
   const [convId, setConvId] = useState<string | null>(conversationId ?? null);
   const [live, setLive] = useState<ChatMsg[] | null>(null); // set once the user interacts; before that we show saved history
   const [input, setInput] = useState('');
@@ -19,7 +20,10 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
   const [copied, setCopied] = useState<number | null>(null);
   const abort = useRef<AbortController | null>(null);
   const pendingConv = useRef<string | null>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const follow = useRef(true);
+  const mounted = useRef(true);
   const qc = useQueryClient();
   const nav = useNavigate();
   const toast = useToast();
@@ -32,10 +36,15 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
   const histMsgs = hist.data?.messages;
   const msgs = useMemo(() => live ?? histMsgs ?? [], [live, histMsgs]);
   const setMsgs = (fn: (m: ChatMsg[]) => ChatMsg[]) => setLive((prev) => fn(prev ?? hist.data?.messages ?? []));
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [msgs]);
+  useEffect(() => { if (follow.current && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight; }, [msgs]);
+  useEffect(() => {
+    const field = composer.current;
+    if (field) { field.style.height = 'auto'; field.style.height = `${Math.min(144, field.scrollHeight || 44)}px`; }
+  }, [input]);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; abort.current?.abort(); }; }, []);
 
   // Conversations are scoped to a recording when opened from its tab.
-  const list = useQuery({ queryKey: ['conversations', recordingIds.join(',')], queryFn: () => api<{ conversations: { id: string; title: string; recordingIds: string[] }[] }>(`/chat/conversations?recordingId=${recordingIds[0]}`), enabled: !conversationId && recordingIds.length === 1 });
+  const list = useQuery({ queryKey: ['conversations', recordingIds.join(',')], queryFn: () => api<{ conversations: { id: string; title: string; recordingIds: string[] }[] }>(`/chat/conversations?recordingId=${recordingIds[0]}`), enabled: showHistory && !conversationId && recordingIds.length === 1 });
   const suggestions = useQuery({ queryKey: ['chat-suggestions'], queryFn: () => api<{ suggestions: string[] }>('/chat/suggestions'), staleTime: Infinity });
 
   const run = async (path: string, body: unknown) => {
@@ -55,9 +64,9 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError(errMsg(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
       // Navigate only once the stream is over: remounting mid-stream would drop the live answer.
-      if (pendingConv.current) { onConversation?.(pendingConv.current); pendingConv.current = null; }
+      if (mounted.current && pendingConv.current) { onConversation?.(pendingConv.current); pendingConv.current = null; }
       void qc.invalidateQueries({ queryKey: ['conversations'] });
       void qc.invalidateQueries({ queryKey: ['chat-conversations'] });
     }
@@ -65,7 +74,8 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
 
   const send = (text: string) => {
     const message = text.trim();
-    if (!message || busy) return;
+    if (!message || busy || disabled || (!convId && recordingIds.length === 0) || (convId && hist.isLoading)) return;
+    follow.current = true;
     setInput('');
     setMsgs((m) => [...m, { role: 'user', content: message }]);
     void run('/chat/send', { message, ...(convId ? { conversationId: convId } : { recordingIds }) });
@@ -82,14 +92,15 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
 
   const last = msgs[msgs.length - 1];
   return (
-    <div className="flex h-[calc(100vh-17rem)] min-h-96 flex-col">
-      <div className="flex-1 space-y-6 overflow-y-auto pr-1" aria-live="polite">
+    <div className={`flex min-w-0 flex-col ${fullHeight ? 'h-full min-h-0' : 'h-[calc(100dvh-17rem)] min-h-72'}`}>
+      <div ref={viewport} role="log" aria-label="Messages avec Sumi" className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 pb-5 pt-5 sm:px-2" aria-live="polite" onScroll={() => { const el = viewport.current; if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
         {hist.isLoading && convId && <Skeleton className="h-16 w-full" />}
         {msgs.length === 0 && !busy && (
-          <div className="py-8">
-            <p className="mb-1 font-medium">Interrogez {recordingIds.length > 1 ? `${recordingIds.length} enregistrements` : 'cet enregistrement'}</p>
-            <p className="mb-4 text-sm text-muted">Les réponses s’appuient sur la transcription et citent les passages. Le texte est envoyé à l’IA.</p>
-            <div className="flex flex-wrap gap-2">{suggestions.data?.suggestions.map((s) => <button key={s} disabled={disabled} onClick={() => send(s)} className="rounded-full border border-line px-3 py-1.5 text-sm hover:bg-sunken disabled:opacity-50">{s}</button>)}</div>
+          <div className="mx-auto w-full max-w-3xl py-5 sm:py-10">
+            <BrandMark className="mb-4 size-12" />
+            <h2 className="mb-2 text-xl font-semibold tracking-tight">Que souhaitez-vous éclaircir avec Sumi ?</h2>
+            <p className="mb-5 text-sm leading-relaxed text-muted">{recordingIds.length === 0 ? 'Choisissez les sources en haut pour poser une question sur vos cours, réunions ou documents.' : `Appuyez-vous sur ${recordingIds.length > 1 ? `${recordingIds.length} sources` : 'votre source'} pour comprendre, résumer ou réviser. Les réponses citent les passages utilisés.`}</p>
+            <div className="grid min-w-0 gap-2 sm:grid-cols-2">{suggestions.data?.suggestions.map((s) => <button key={s} disabled={disabled} onClick={() => send(s)} className="min-w-0 whitespace-normal break-words rounded-xl border border-line px-3 py-3 text-left text-sm leading-relaxed transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-50">{s}</button>)}</div>
             {list.data && list.data.conversations.length > 0 && (
               <div className="mt-6"><p className="mb-2 text-xs font-medium text-muted">Conversations précédentes</p>
                 {list.data.conversations.slice(0, 5).map((c) => <button key={c.id} onClick={() => { setLive(null); setConvId(c.id); }} className="block w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-sunken">{c.title}</button>)}</div>
@@ -97,10 +108,11 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
           </div>
         )}
         {msgs.map((m, i) => (
-          <div key={i} className={m.role === 'user' ? 'flex justify-end' : ''}>
-            {m.role === 'user' ? <p className="max-w-[85%] rounded-2xl bg-sunken px-4 py-2.5 text-sm">{m.content}</p> : (
-              <div className="max-w-full">
-                {m.content ? <Markdown onCite={(ref) => cite(m, ref)}>{m.content}</Markdown> : <Skeleton className="h-4 w-40" />}
+          <article key={i} aria-label={m.role === 'user' ? 'Votre message' : 'Réponse de Sumi'} className={`chat-message mx-auto flex w-full min-w-0 max-w-4xl ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            {m.role === 'user' ? <div className="max-w-[92%] min-w-0 rounded-2xl rounded-br-md bg-accent px-4 py-3 text-sm text-accent-ink sm:max-w-[85%]"><p className="mb-1 text-[11px] font-semibold opacity-80">Vous</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.content}</p></div> : (
+              <div className="w-full min-w-0 max-w-full rounded-2xl rounded-bl-md border border-line bg-sunken px-4 py-3 sm:px-5">
+                <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-ink"><BrandMark className="size-5" />Sumi</p>
+                {m.content ? <Markdown onCite={(ref) => cite(m, ref)}>{m.content}</Markdown> : busy ? <Skeleton className="h-4 w-40 max-w-full" /> : <p className="text-sm text-muted">Réponse interrompue ou indisponible. Vous pouvez réessayer.</p>}
                 {!busy && m.content && (
                   <div className="mt-2 flex items-center gap-1">
                     <button onClick={() => void navigator.clipboard.writeText(m.content).then(() => { setCopied(i); setTimeout(() => setCopied(null), 1500); }, () => toast('Copie impossible', 'error'))} aria-label="Copier la réponse" className="rounded-md p-1.5 text-muted hover:bg-sunken">{copied === i ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
@@ -109,24 +121,26 @@ export function ChatPanel({ recordingIds, conversationId, disabled, onConversati
                 )}
                 {m.sources && m.sources.length > 0 && !busy && (
                   <details className="mt-2 text-xs text-muted"><summary className="cursor-pointer select-none">{m.sources.length} source(s)</summary>
-                    <ul className="mt-1.5 space-y-1.5">{m.sources.map((s) => <li key={s.ref}><button onClick={() => cite(m, s.ref)} className="text-left hover:text-ink"><span className="mr-1.5 rounded bg-accent-soft px-1 font-semibold text-accent">{s.ref}</span><span className="font-mono">{fmtPos(s.startSec, s.isDoc)}</span> · {s.title} — <span className="italic">{s.text.slice(0, 140)}</span></button></li>)}</ul>
+                    <ul className="mt-1.5 space-y-1.5">{m.sources.map((s) => <li key={s.ref}><button onClick={() => cite(m, s.ref)} className="max-w-full text-left [overflow-wrap:anywhere] hover:text-ink"><span className="mr-1.5 rounded bg-accent-soft px-1 font-semibold text-accent">{s.ref}</span><span className="font-mono">{fmtPos(s.startSec, s.isDoc)}</span> · {s.title} — <span className="italic">{s.text.slice(0, 140)}</span></button></li>)}</ul>
                   </details>
                 )}
               </div>
             )}
-          </div>
+          </article>
         ))}
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <div ref={end} />
       </div>
-      <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="mt-3 flex gap-2 border-t border-line pt-3">
+      <form aria-label="Écrire à Sumi" onSubmit={(e) => { e.preventDefault(); send(input); }} className="mx-auto w-full max-w-4xl shrink-0 border-t border-line bg-surface pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+        <div className="flex min-w-0 items-end gap-2 rounded-2xl border border-line bg-bg p-2 shadow-sm focus-within:border-accent">
         <textarea
-          value={input} onChange={(e) => setInput(e.target.value)} rows={1} maxLength={4000} disabled={disabled} aria-label="Votre question"
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); } }}
-          placeholder={disabled ? 'Disponible après la transcription' : 'Posez une question…'}
-          className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-sm focus-visible:border-accent"
+          ref={composer} value={input} onChange={(e) => setInput(e.target.value)} rows={1} maxLength={4000} disabled={disabled || Boolean(convId && hist.isLoading)} aria-label="Votre question"
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }}
+          placeholder={disabled ? 'Choisissez une source terminée pour commencer' : 'Écrivez à Sumi…'}
+          className="max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2 py-2.5 text-sm leading-relaxed outline-none focus-visible:!outline-none"
         />
         {busy ? <Button type="button" onClick={() => abort.current?.abort()} aria-label="Arrêter"><Square className="size-4" /></Button> : <Button type="submit" variant="primary" disabled={disabled || !input.trim()} aria-label="Envoyer"><Send className="size-4" /></Button>}
+        </div>
+        <p className="mt-2 text-center text-[11px] text-muted">Sumi peut se tromper. Vérifiez les sources. Le texte sélectionné est envoyé à l’IA.</p>
       </form>
       {last?.role === 'assistant' && busy && <span className="sr-only">Réponse en cours</span>}
     </div>

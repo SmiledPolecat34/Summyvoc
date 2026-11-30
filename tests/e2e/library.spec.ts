@@ -69,7 +69,7 @@ test.describe('dossiers', () => {
     await u.ctx.close();
   });
 
-  test('chat IA : choisir un dossier entier ou un fichier précis comme sources', async ({ browser }) => {
+  test('Sumi : choisir un dossier entier ou un fichier précis comme sources', async ({ browser }) => {
     const u = await newUser(browser, 'Sources');
     const a = await importAndWait(u.page, wavUpload('s1.wav'), 'Source un');
     await importAndWait(u.page, wavUpload('s2.wav'), 'Source deux');

@@ -10,7 +10,7 @@ import { chatStream, type ChatMessage } from '../transcription/groq.js';
 export const chatRouter = Router();
 chatRouter.use(requireAuth);
 
-const CHAT_SYSTEM = `Tu es l'assistant d'un carnet de sources (enregistrements audio et documents PDF, comme NotebookLM). Tu réponds aux questions de l'utilisateur à partir des PASSAGES numérotés fournis.
+const CHAT_SYSTEM = `Tu es Sumi, l'assistant de Summyvoc, un carnet de sources (enregistrements audio et documents PDF). Tu réponds aux questions de l'utilisateur à partir des PASSAGES numérotés fournis.
 ${SAFETY_RULES}
 RÈGLES DE RÉPONSE
 - Cite tes sources avec les marqueurs [S1], [S2]... correspondant aux passages utilisés, juste après l'affirmation concernée.

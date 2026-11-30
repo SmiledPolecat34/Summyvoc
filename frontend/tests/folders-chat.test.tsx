@@ -163,7 +163,7 @@ function Host({ onChange }: { onChange?: (v: string[]) => void }) {
 }
 const picked = () => screen.getByTestId('picked').textContent;
 
-describe('chat IA : choix des sources', () => {
+describe('Sumi : choix des sources', () => {
   it('affiche dossiers, sous-dossiers et fichiers ; cocher un dossier prend tout son contenu (sous-dossiers compris)', async () => {
     mockApi({ 'GET /auth/me': USER, 'GET /chat/sources': { ...SOURCES, max: 50 } });
     renderPage(<Host />);

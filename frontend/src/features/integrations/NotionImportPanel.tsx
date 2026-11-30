@@ -8,7 +8,7 @@ import { Button, Input, Skeleton } from '../../components/ui';
 
 interface NotionPage { id: string; title: string; url: string; lastEdited: string | null }
 
-/** Importe une page Notion partagée avec Summyvoc : son texte devient une source (compte rendu, fiches, quiz, chat IA...). */
+/** Importe une page Notion partagée avec Summyvoc : son texte devient une source (compte rendu, fiches, quiz, Sumi...). */
 export function NotionImportPanel({ className = '' }: { className?: string }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -29,7 +29,7 @@ export function NotionImportPanel({ className = '' }: { className?: string }) {
   return (
     <section className={className} aria-label="Importer depuis Notion">
       <h2 className="font-semibold">Importer depuis Notion</h2>
-      <p className="mb-3 mt-1 max-w-xl text-sm text-muted">Choisissez une page partagée avec Summyvoc : son texte devient une source d’étude (compte rendu, fiche de révision, quiz, flashcards, chat IA). Les images et fichiers ne sont pas importés.</p>
+      <p className="mb-3 mt-1 max-w-xl text-sm text-muted">Choisissez une page partagée avec Summyvoc : son texte devient une source d’étude (compte rendu, fiche de révision, quiz, flashcards, Sumi). Les images et fichiers ne sont pas importés.</p>
       <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher une page…" aria-label="Rechercher une page Notion" className="max-w-xl" />
       {pages.isLoading ? <Skeleton className="mt-3 h-20 max-w-xl" /> : pages.isError ? (
         <p role="alert" className="mt-3 text-sm text-danger">{errMsg(pages.error)}</p>

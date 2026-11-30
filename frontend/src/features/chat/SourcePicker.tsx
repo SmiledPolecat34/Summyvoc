@@ -93,14 +93,14 @@ export function SourcePicker({ value, onChange }: { value: string[]; onChange: (
   const none = data.recordings.length === 0;
   const allIds = data.recordings.filter(matches).map((r) => r.id);
   return (
-    <div data-tour="chat-sources" className="mb-5">
+    <div data-tour="chat-sources" className="mb-5 min-w-0 max-w-full">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <p className="mr-auto text-sm font-medium">Choisissez les sources : un ou plusieurs dossiers, ou des fichiers <span className="font-normal text-muted">({value.length}/{max})</span></p>
+        <p className="min-w-0 w-full text-sm font-medium">Choisissez les sources : un ou plusieurs dossiers, ou des fichiers <span className="font-normal text-muted">({value.length}/{max})</span></p>
         <Button size="sm" disabled={none} onClick={() => apply(allIds, true)}>Tout sélectionner</Button>
         <Button size="sm" disabled={value.length === 0} onClick={() => { setNotice(''); onChange([]); }}>Tout désélectionner</Button>
       </div>
       <div className="mb-2 max-w-sm"><Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtrer par titre…" aria-label="Filtrer les sources" /></div>
-      <div className="max-h-72 overflow-y-auto rounded-lg border border-line bg-surface p-2" role="group" aria-label="Sources disponibles">
+      <div className="max-h-72 min-w-0 max-w-full overflow-y-auto rounded-lg border border-line bg-surface p-2" role="group" aria-label="Sources disponibles">
         {none ? <p className="p-3 text-sm text-muted">Aucune transcription terminée : enregistrez ou importez un fichier pour pouvoir en discuter.</p> : (
           <>
             {tree.map(folderRow)}

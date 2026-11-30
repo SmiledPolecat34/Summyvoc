@@ -74,7 +74,7 @@ export function ReportsPanel() {
           {q.data.reports.map((r) => {
             const st = STATUS[r.emailStatus];
             return (
-              <li key={r.id} className="p-4 text-sm">
+              <li key={r.id} className="min-w-0 p-4 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="accent">{REPORT_TYPE_LABELS[r.type]}</Badge>
                   <span className="font-medium">{r.user.name}</span>
@@ -85,7 +85,7 @@ export function ReportsPanel() {
                     {r.emailStatus !== 'SENT' && <Button size="sm" loading={resend.isPending && resend.variables === r.id} onClick={() => resend.mutate(r.id)}>Renvoyer l’e-mail</Button>}
                   </span>
                 </div>
-                <p className="mt-2 whitespace-pre-wrap">{r.message}</p>
+                <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.message}</p>
                 {r.emailError && <p className="mt-1 text-xs text-danger">{r.emailError}</p>}
               </li>
             );

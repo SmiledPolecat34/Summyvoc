@@ -8,6 +8,7 @@ import { hasConsented } from '../features/legal/consent';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../services/api';
 import { CopyText } from '../components/CopyText';
+import { BrandLogo } from '../components/BrandLogo';
 import { fmtBytes, type StorageSummary } from '../features/storage/storage';
 
 const cx = (...a: (string | false)[]) => a.filter(Boolean).join(' ');
@@ -21,7 +22,7 @@ const NAV = [
   { to: '/summaries', label: 'Comptes rendus', icon: BookOpen },
   { to: '/study-sheets', label: 'Fiches de révision', icon: GraduationCap },
   { to: '/study', label: 'Quiz et flashcards', icon: Monitor },
-  { to: '/chat', label: 'Chat IA', icon: MessageSquare },
+  { to: '/chat', label: 'Sumi', icon: MessageSquare },
   { to: '/jobs', label: 'Traitements', icon: Activity },
   { group: 'Organisation' },
   { to: '/favorites', label: 'Favoris', icon: Star },
@@ -40,6 +41,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [palette, setPalette] = useState(false);
   const nav = useNavigate();
   const loc = useLocation();
+  const fullChat = loc.pathname === '/chat' || loc.pathname.startsWith('/chat/')
+    || (loc.pathname.startsWith('/recordings/') && new URLSearchParams(loc.search).get('tab') === 'chat');
   useHotkey('ctrl+k', () => setPalette(true));
   const quota = me?.quota;
   const storage = useQuery({ queryKey: ['storage-summary'], queryFn: () => api<StorageSummary>('/storage/summary'), staleTime: 60_000, enabled: Boolean(me) });
@@ -73,8 +76,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <aside className={cx('fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-transform lg:static lg:translate-x-0', open ? 'translate-x-0' : '-translate-x-full')}>
         <div className="flex h-14 items-center justify-between px-4">
           <button onClick={() => nav('/')} className="flex items-center gap-2 font-semibold tracking-tight">
-            <span className="grid size-7 place-items-center rounded-lg bg-accent text-accent-ink"><Mic className="size-4" aria-hidden /></span>
-            Summyvoc
+            <BrandLogo markClassName="size-8" />
           </button>
           <button className="rounded-md p-1 text-muted lg:hidden" onClick={() => setOpen(false)} aria-label="Fermer le menu"><X className="size-5" /></button>
         </div>
@@ -109,15 +111,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <button aria-label="Se déconnecter" onClick={() => void logout()} className="rounded-md p-1.5 text-muted hover:bg-sunken"><LogOut className="size-4" /></button>
         </div>
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-3 border-b border-line px-4 lg:hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 lg:hidden">
           <button onClick={() => setOpen(true)} aria-label="Ouvrir le menu" className="rounded-md p-1.5 hover:bg-sunken"><Menu className="size-5" /></button>
-          <span className="font-semibold">Summyvoc</span>
+          <BrandLogo markClassName="size-7" />
           <button onClick={() => setPalette(true)} aria-label="Rechercher" className="ml-auto rounded-md p-1.5 hover:bg-sunken"><Search className="size-5" /></button>
         </header>
         {/* relative : les éléments en position absolue (cases « sr-only » des quiz, etc.) restent contenus et rognés par cette zone au lieu d'agrandir la page et d'ajouter une 2e barre de défilement */}
-        <main id="main" key={loc.pathname} className="relative flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8">{children}</div>
+        <main id="main" key={loc.pathname} className={`relative min-h-0 min-w-0 flex-1 ${fullChat ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}>
+          <div className={fullChat ? 'h-full min-h-0 min-w-0 p-2 sm:p-4' : 'mx-auto min-w-0 w-full max-w-5xl px-4 py-6 sm:px-8 sm:py-8'}>{children}</div>
         </main>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />

@@ -247,7 +247,7 @@ describe('stockage', () => {
     expect(await screen.findByText('25,0 Mo')).toBeInTheDocument();
     expect(screen.getByText(/utilisés sur 100 Mo/)).toBeInTheDocument();
     expect(screen.getByText('75,0 Mo')).toBeInTheDocument();
-    for (const l of ['Transcriptions', 'Comptes rendus et fiches', 'Flashcards', 'Quiz', 'Chat IA']) expect(screen.getByText(l)).toBeInTheDocument();
+    for (const l of ['Transcriptions', 'Comptes rendus et fiches', 'Flashcards', 'Quiz', 'Sumi']) expect(screen.getByText(l)).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Stockage utilisé' })).toHaveAttribute('aria-valuenow', '25');
   });
 

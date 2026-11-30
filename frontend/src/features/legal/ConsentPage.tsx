@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { CONSENT_VERSION } from '@summyvoc/shared';
-import { Mic } from 'lucide-react';
+import { BrandLogo } from '../../components/BrandLogo';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useToast } from '../../hooks/core';
 import { Button } from '../../components/ui';
@@ -30,7 +30,7 @@ export default function ConsentPage() {
   return (
     <div className="grid min-h-full place-items-center px-4 py-12">
       <div className="w-full max-w-lg">
-        <div className="mb-8 flex items-center gap-2.5"><span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-ink"><Mic className="size-5" aria-hidden /></span><span className="text-lg font-semibold tracking-tight">Summyvoc</span></div>
+        <div className="mb-8"><BrandLogo className="text-lg" markClassName="size-10" /></div>
         <h1 className="text-xl font-semibold tracking-tight">Avant de commencer</h1>
         <p className="mt-1 text-sm text-muted">Trois points à valider une fois. Vos textes restent privés : l’administrateur ne peut pas les lire, et l’audio est supprimé automatiquement au bout de 7 jours au plus.</p>
         <div className="mt-6 space-y-3">

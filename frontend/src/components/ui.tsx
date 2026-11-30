@@ -24,7 +24,7 @@ export function Button({ variant = 'secondary', loading, size = 'md', className,
   );
 }
 
-const field = 'w-full rounded-lg border border-line bg-surface px-3 text-sm placeholder:text-muted/70 focus-visible:border-accent';
+const field = 'min-w-0 w-full rounded-lg border border-line bg-surface px-3 text-sm placeholder:text-muted/70 focus-visible:border-accent';
 export const Input = ({ className, ...p }: ComponentProps<'input'>) => <input {...p} className={cx(field, 'h-9', className)} />;
 /** Champ mot de passe avec bouton « afficher / masquer » (œil). À utiliser pour tout champ masqué. */
 export function PasswordInput({ className, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
@@ -102,20 +102,19 @@ export function EmptyState({ icon, title, children, action }: { icon: ReactNode;
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div>
+        <div className="min-w-0 max-w-full">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+        {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
-// overflow-x-auto force aussi un défilement vertical en CSS : on le coupe (overflow-y-hidden), on garde 1 px de marge (pb-px) pour le
-// soulignement de l'onglet actif, et on masque la barre (le défilement reste possible au doigt / trackpad).
+  // Wrap tabs on small screens rather than requiring horizontal scrolling.
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: ReactNode }[]; value: T; onChange: (t: T) => void }) {
   return (
-    <div role="tablist" className="-mx-1 flex gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line px-1 pb-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div role="tablist" className="-mx-1 flex min-w-0 flex-wrap gap-0.5 border-b border-line px-1 pb-px">
       {tabs.map((t) => (
         <button
           key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
