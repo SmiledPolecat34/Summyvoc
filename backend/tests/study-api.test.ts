@@ -218,6 +218,53 @@ describe('chat avec les sources', () => {
     const conv = (await alice.get('/api/chat/conversations')).body.conversations.find((c: { title: string }) => c.title.startsWith('Peux-tu'));
     expect(conv.title).toBe(long.slice(0, 60));
     expect(conv.recordingIds).toEqual([recId]);
+    expect(conv.initialRecordingIds).toEqual([recId]);
+  });
+
+  it('renomme une discussion sans modifier ses messages ni ses sources', async () => {
+    const c = await seedConversation(aliceId, [recId], 'Ancien titre');
+    const count = await prisma.chatMessage.count({ where: { conversationId: c.id } });
+    const r = await alice.patch(`/api/chat/conversations/${c.id}`).set(H).send({ title: '  Mon cours de droit  ' });
+    expect(r.status).toBe(200);
+    expect(r.body.conversation).toMatchObject({ title: 'Mon cours de droit', recordingIds: [recId] });
+    expect(await prisma.chatMessage.count({ where: { conversationId: c.id } })).toBe(count);
+  });
+
+  it('ajoute et retire des sources supplémentaires mais garde toutes les sources initiales', async () => {
+    const second = await seedRecording(aliceId, { title: 'Deuxième partie' });
+    const extra = await seedRecording(aliceId, { title: 'Annexe' });
+    const c = await prisma.chatConversation.create({ data: { userId: aliceId, title: 'Cours', recordingIds: [recId, second.id], initialRecordingIds: [recId, second.id] } });
+    const patch = (recordingIds: string[]) => alice.patch(`/api/chat/conversations/${c.id}`).set(H).send({ recordingIds });
+    const added = await patch([recId, second.id, extra.id, extra.id]);
+    expect(added.status).toBe(200);
+    expect(added.body.conversation.recordingIds).toEqual([recId, second.id, extra.id]);
+    expect(added.body.conversation.initialRecordingIds).toEqual([recId, second.id]);
+    expect((await patch([recId, extra.id])).status).toBe(400);
+    const removed = await patch([recId, second.id]);
+    expect(removed.status).toBe(200);
+    expect(removed.body.conversation.recordingIds).toEqual([recId, second.id]);
+    expect(removed.body.conversation.initialRecordingIds).toEqual([recId, second.id]);
+  });
+
+  it('protège aussi les sources initiales des anciennes discussions et refuse les sources étrangères ou non terminées', async () => {
+    const c = await seedConversation(aliceId, [recId], 'Ancienne discussion');
+    const second = await seedRecording(aliceId);
+    const other = await makeUser('foreign-chat@test.io');
+    const foreign = await seedRecording(other.id);
+    const pending = await seedRecording(aliceId, { status: 'PROCESSING' });
+    const patch = (body: object) => alice.patch(`/api/chat/conversations/${c.id}`).set(H).send(body);
+    expect((await patch({ recordingIds: [second.id] })).status).toBe(400);
+    expect((await patch({ recordingIds: [recId, foreign.id] })).status).toBe(404);
+    expect((await patch({ recordingIds: [recId, pending.id] })).status).toBe(404);
+    expect((await patch({ recordingIds: [recId, second.id], initialRecordingIds: [] })).status).toBe(400);
+    expect((await patch({ recordingIds: [recId, second.id] })).body.conversation.initialRecordingIds).toEqual([recId]);
+    const foreignConv = await seedConversation(other.id, [foreign.id], 'Privé');
+    expect((await alice.patch(`/api/chat/conversations/${foreignConv.id}`).set(H).send({ title: 'Volé' })).status).toBe(404);
+  });
+
+  it.each([{}, { title: '   ' }, { title: 'x'.repeat(121) }, { recordingIds: [] }, { recordingIds: Array.from({ length: 51 }, (_, i) => `id${i}`) }])('valide la modification d’une discussion : %j', async (body) => {
+    const c = await seedConversation(aliceId, [recId], 'Validation');
+    expect((await alice.patch(`/api/chat/conversations/${c.id}`).set(H).send(body)).status).toBe(400);
   });
 
   it('poursuit une conversation existante et conserve l’historique dans l’ordre', async () => {

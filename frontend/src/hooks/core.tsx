@@ -16,7 +16,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     retry: false,
     staleTime: 60_000,
   });
-  useEffect(() => setUnauthorizedHandler(() => qc.setQueryData(['me'], null)), [qc]);
+  // The setter returns the assigned callback; do not return it as an effect cleanup (StrictMode would log out on mount).
+  useEffect(() => { setUnauthorizedHandler(() => qc.setQueryData(['me'], null)); }, [qc]);
   const value = useMemo<AuthCtx>(
     () => ({
       me: q.data ?? null,
@@ -24,8 +25,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refresh: async () => void (await qc.invalidateQueries({ queryKey: ['me'] })),
       logout: async () => {
         await api('/auth/logout', { method: 'POST' });
-        qc.clear();
+        await qc.cancelQueries();
+        // Keep the observed auth query alive so its subscribers see the logged-out state.
         qc.setQueryData(['me'], null);
+        qc.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
       },
     }),
     [q.data, q.isLoading, qc],

@@ -1,14 +1,15 @@
+import { ListSkeleton } from '../../components/LoadingSkeletons';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FileText } from 'lucide-react';
 import { api } from '../../services/api';
 import { errMsg, fmtDate, useToast } from '../../hooks/core';
-import { Button, Input, Skeleton } from '../../components/ui';
+import { Button, Input } from '../../components/ui';
 
 interface NotionPage { id: string; title: string; url: string; lastEdited: string | null }
 
-/** Importe une page Notion partagée avec Summyvoc : son texte devient une source (compte rendu, fiches, quiz, chat IA...). */
+/** Importe une page Notion partagée avec Summyvoc : son texte devient une source (compte rendu, fiches, quiz, Sumi...). */
 export function NotionImportPanel({ className = '' }: { className?: string }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -29,9 +30,9 @@ export function NotionImportPanel({ className = '' }: { className?: string }) {
   return (
     <section className={className} aria-label="Importer depuis Notion">
       <h2 className="font-semibold">Importer depuis Notion</h2>
-      <p className="mb-3 mt-1 max-w-xl text-sm text-muted">Choisissez une page partagée avec Summyvoc : son texte devient une source d’étude (compte rendu, fiche de révision, quiz, flashcards, chat IA). Les images et fichiers ne sont pas importés.</p>
+      <p className="mb-3 mt-1 max-w-xl text-sm text-muted">Choisissez une page partagée avec Summyvoc : son texte devient une source d’étude (compte rendu, fiche de révision, quiz, flashcards, Sumi). Les images et fichiers ne sont pas importés.</p>
       <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher une page…" aria-label="Rechercher une page Notion" className="max-w-xl" />
-      {pages.isLoading ? <Skeleton className="mt-3 h-20 max-w-xl" /> : pages.isError ? (
+      {pages.isLoading ? <div className="mt-3 max-w-xl"><ListSkeleton kind="sources" rows={3} /></div> : pages.isError ? (
         <p role="alert" className="mt-3 text-sm text-danger">{errMsg(pages.error)}</p>
       ) : !pages.data?.pages.length ? (
         <p className="mt-3 max-w-xl text-sm text-muted">Aucune page trouvée. Dans Notion : ouvrez la page → « ••• » → « Connexions » → ajoutez Summyvoc pour la partager.</p>

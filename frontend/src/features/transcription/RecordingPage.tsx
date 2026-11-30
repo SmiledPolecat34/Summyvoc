@@ -1,3 +1,4 @@
+import { RecordingSkeleton } from '../../components/LoadingSkeletons';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { BookOpen, Download, FileText, GraduationCap, History, LayoutList, Messa
 import { api } from '../../services/api';
 import type { DocSummary, ExternalExport, Folder, Job, Recording } from '../../services/types';
 import { errMsg, fmtDate, fmtDuration, fmtHour, fmtIn, useToast, fmtLength } from '../../hooks/core';
-import { Badge, Button, Input, Progress, Select, Skeleton, StatusBadge, Tabs } from '../../components/ui';
+import { Badge, Button, Input, Progress, Select, StatusBadge, Tabs } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
 import { TranscriptTab } from './TranscriptTab';
 import { DocumentTab } from '../documents/DocumentTab';
@@ -49,7 +50,7 @@ export default function RecordingPage() {
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['recordings'] }); nav('/recordings'); },
   });
 
-  if (q.isLoading) return <div className="space-y-3"><Skeleton className="h-8 w-80" /><Skeleton className="h-64 w-full" /></div>;
+  if (q.isLoading) return <RecordingSkeleton />;
   if (q.isError || !q.data) return <p role="alert" className="text-danger">{errMsg(q.error)}</p>;
   const { recording: r, documents, jobs, exports, audio } = q.data;
   const done = r.status === 'COMPLETED';
@@ -63,14 +64,14 @@ export default function RecordingPage() {
     { id: 'study', label: 'Fiche', icon: <GraduationCap className="size-4" /> },
     { id: 'quiz', label: 'Quiz', icon: <ListChecks className="size-4" /> },
     { id: 'flashcards', label: 'Flashcards', icon: <Layers className="size-4" /> },
-    { id: 'chat', label: 'Chat IA', icon: <MessageSquare className="size-4" /> },
+    { id: 'chat', label: 'Sumi', icon: <MessageSquare className="size-4" /> },
     { id: 'versions', label: 'Versions', icon: <History className="size-4" /> },
     { id: 'exports', label: 'Exports', icon: <Download className="size-4" /> },
   ];
 
   return (
-    <>
-      <header className="mb-5">
+    <div className={tab === 'chat' ? 'flex h-full min-h-0 min-w-0 flex-col' : 'min-w-0'}>
+      <header className={tab === 'chat' ? 'mb-2 shrink-0' : 'mb-5'}>
         <div className="flex items-start gap-2">
           <input
             defaultValue={r.title} key={r.title} aria-label="Titre" maxLength={200}
@@ -81,7 +82,7 @@ export default function RecordingPage() {
           <button onClick={() => update.mutate({ favorite: !r.favorite })} aria-label={r.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-pressed={r.favorite} className="rounded-md p-2 text-muted hover:bg-sunken"><Star className={`size-5 ${r.favorite ? 'fill-current text-warn' : ''}`} /></button>
           <button onClick={async () => { if (await confirm({ title: 'Supprimer définitivement cet enregistrement ?', message: 'La transcription, les comptes rendus, fiches, flashcards, quiz, conversations et exports associés seront supprimés. Cette action est irréversible.', items: [r.title], confirmLabel: 'Supprimer définitivement' })) remove.mutate(); }} aria-label="Supprimer" className="rounded-md p-2 text-muted hover:bg-sunken hover:text-danger"><Trash2 className="size-5" /></button>
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-sm text-muted">
+        <div className={`mt-1 flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-sm text-muted ${tab === 'chat' ? 'hidden md:flex' : 'flex'}`}>
           <span>{fmtDate(r.createdAt)}</span><span>{fmtLength(r)}</span><span>{r.source === 'DOCUMENT' && r.metadata.origin === 'notion' ? 'Page Notion' : SOURCE[r.source] ?? r.source}</span>
           {r.language && <span className="uppercase">{r.language}</span>}
           <StatusBadge status={r.status} awaitingFile={Boolean(r.metadata.needsReimport)} />
@@ -99,10 +100,10 @@ export default function RecordingPage() {
       {r.status === 'QUOTA_WAIT' && <QuotaBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
       {r.status === 'FAILED' && <FailedBanner r={r} onDone={() => void qc.invalidateQueries({ queryKey: ['recording', id] })} />}
 
-      <div data-tour="rec-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
-      <div className="pt-6">
+      <div data-tour="rec-tabs" className={tab === 'chat' ? 'max-h-20 min-w-0 max-w-full shrink-0 overflow-x-hidden overflow-y-auto md:max-h-none' : 'min-w-0 max-w-full'}><Tabs tabs={tabs} value={tab} onChange={setTab} /></div>
+      <div className={tab === 'chat' ? 'min-h-0 min-w-0 flex-1 pt-2' : 'min-w-0 pt-6'}>
         {tab === 'overview' && (
-          <div className="grid gap-8 md:grid-cols-[1fr_16rem]">
+          <div className="grid min-w-0 gap-8 md:grid-cols-[minmax(0,1fr)_16rem]">
             <div className="space-y-5 text-sm">
               <p className="text-muted">{done ? 'Générez un compte rendu, une fiche, un quiz ou discutez avec le contenu depuis les onglets ci-dessus.' : 'Les outils IA sont disponibles dès que la transcription est terminée.'}</p>
               <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
@@ -126,11 +127,11 @@ export default function RecordingPage() {
         {tab === 'study' && <DocumentTab recordingId={id} type="STUDY_SHEET" ready={done} />}
         {tab === 'quiz' && <QuizTab recordingId={id} ready={done} />}
         {tab === 'flashcards' && <FlashcardsTab recordingId={id} ready={done} />}
-        {tab === 'chat' && <ChatPanel recordingIds={[id]} disabled={!done} />}
+        {tab === 'chat' && <ChatPanel fullHeight recordingIds={[id]} disabled={!done} />}
         {tab === 'versions' && <VersionsTab recordingId={id} />}
         {tab === 'exports' && <ExportsTab recordingId={id} title={r.title} ready={done} />}
       </div>
-    </>
+    </div>
   );
 }
 

@@ -1,10 +1,11 @@
+import { DocumentSkeleton } from '../../components/LoadingSkeletons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Pencil, Search } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Segment } from '../../services/types';
 import { errMsg, fmtPos, useToast } from '../../hooks/core';
-import { Button, EmptyState, Input, Skeleton, Textarea } from '../../components/ui';
+import { Button, EmptyState, Input, Textarea } from '../../components/ui';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -49,7 +50,7 @@ export function TranscriptTab({ recordingId, ready, startAt, isDoc = false }: { 
     return out;
   };
 
-  if (q.isLoading) return <Skeleton className="h-48 w-full" />;
+  if (q.isLoading) return <DocumentSkeleton />;
   if (segs.length === 0) return <EmptyState icon={<Search />} title={ready ? 'Transcription vide' : 'En attente de la transcription'}>{ready ? 'Aucune parole n’a été détectée.' : 'Les segments apparaîtront ici au fur et à mesure.'}</EmptyState>;
 
   return (
@@ -68,13 +69,13 @@ export function TranscriptTab({ recordingId, ready, startAt, isDoc = false }: { 
             <li key={s.id} ref={isTarget ? target : undefined} className={`group flex gap-3 rounded-lg px-2 py-1.5 ${isTarget ? 'bg-accent-soft' : hit ? 'bg-sunken' : 'hover:bg-sunken'}`}>
               {timestamps && <span className="w-14 shrink-0 pt-0.5 text-right font-mono text-xs text-muted">{fmtPos(s.startSec, isDoc)}</span>}
               {editing === s.id ? (
-                <div className="flex-1 space-y-2">
+                <div className="min-w-0 flex-1 space-y-2">
                   <Textarea rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus aria-label="Modifier le segment" />
                   <div className="flex gap-2"><Button size="sm" variant="primary" loading={save.isPending} onClick={() => save.mutate({ id: s.id, text: draft })}><Check className="size-3.5" />Enregistrer</Button><Button size="sm" onClick={() => setEditing(null)}>Annuler</Button></div>
                 </div>
               ) : (
                 <>
-                  <p className="flex-1 text-[15px] leading-relaxed">{highlight(s.text)}</p>
+                  <p className="min-w-0 flex-1 text-[15px] leading-relaxed [overflow-wrap:anywhere]">{highlight(s.text)}</p>
                   <button onClick={() => { setEditing(s.id); setDraft(s.text); }} aria-label="Corriger ce segment" className="self-start rounded-md p-1 text-muted opacity-0 hover:bg-line focus-visible:opacity-100 group-hover:opacity-100"><Pencil className="size-3.5" /></button>
                 </>
               )}

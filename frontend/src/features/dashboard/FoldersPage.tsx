@@ -1,3 +1,4 @@
+import { ListSkeleton } from '../../components/LoadingSkeletons';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { ChevronDown, ChevronRight, FolderClosed, FolderPlus, Pencil, Trash2 } f
 import { api } from '../../services/api';
 import type { Folder } from '../../services/types';
 import { errMsg, useToast } from '../../hooks/core';
-import { Button, Dialog, EmptyState, Field, Input, PageHeader, Select, Skeleton } from '../../components/ui';
+import { Button, Dialog, EmptyState, Field, Input, PageHeader, Select } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
 import { descendantIds, flatFolders, folderLabel, FOLDER_MAX_DEPTH, subtreeHeight } from './folderTree';
 
@@ -121,7 +122,7 @@ export default function FoldersPage() {
         <div className="pb-2"><ColorPicker value={color} onChange={setColor} /></div>
         <Button type="submit" variant="primary" loading={create.isPending} disabled={!name.trim()}>{parentId ? 'Créer le sous-dossier' : 'Créer'}</Button>
       </form>
-      {q.isLoading ? <Skeleton className="h-24 w-full" /> : flat.length === 0 ? (
+      {q.isLoading ? <ListSkeleton kind="folders" /> : flat.length === 0 ? (
         <EmptyState icon={<FolderClosed />} title="Aucun dossier">Créez votre premier dossier pour organiser vos transcriptions.</EmptyState>
       ) : (
         <>

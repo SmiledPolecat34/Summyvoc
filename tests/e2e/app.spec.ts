@@ -3,8 +3,9 @@ import { createRequire } from 'node:module';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { E2E } from '../../playwright.config';
+import { login, openGlobalSearch, passGates, submitLogin } from './helpers';
 
 // NOTE: Groq is replaced by tests/e2e/fake-groq.mjs. These tests prove Summyvoc's own flows end to end
 // (real browser, real server, real PostgreSQL, real ffmpeg) but NOT the quality of real AI output.
@@ -16,32 +17,6 @@ function media(kind: 'wav' | 'mp4'): string {
   const args = kind === 'mp4' ? [...audio, '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', out] : [...audio, out];
   execFileSync(ffmpeg, ['-y', '-loglevel', 'error', ...args]);
   return out;
-}
-
-async function submitLogin(page: Page, email: string, password: string) {
-  await page.goto('/login');
-  await page.getByLabel('Adresse e-mail').fill(email);
-  await page.getByLabel('Mot de passe', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Se connecter' }).click();
-}
-/** Accepts the consent screen if shown, then dismisses the first-visit tutorial if it opens. */
-async function passGates(page: Page) {
-  // The redirect to /consent happens right after the first render: wait for either screen to be ready.
-  await page.getByRole('heading', { name: 'Avant de commencer' }).or(page.getByRole('navigation', { name: 'Navigation principale' })).first().waitFor();
-  if (page.url().includes('/consent')) {
-    for (const box of await page.getByRole('checkbox').all()) await box.check();
-    await page.getByRole('button', { name: 'Accepter et continuer' }).click();
-    await page.waitForURL((u) => !u.pathname.startsWith('/consent'));
-  }
-  const skip = page.getByRole('button', { name: 'Passer le tutoriel' });
-  if (await skip.isVisible({ timeout: 1500 }).catch(() => false)) await skip.click();
-}
-
-/** Logs in and waits until the session cookie is usable (the app leaves /login), then passes the gates. */
-async function login(page: Page, email: string, password: string) {
-  await submitLogin(page, email, password);
-  await page.waitForURL((u) => !u.pathname.startsWith('/login'));
-  await passGates(page);
 }
 
 const BOB = { name: 'Bob', email: 'bob@example.test', temp: 'Temp-Passw0rd-123', final: 'Bob-Final-Passw0rd-1' };
@@ -86,8 +61,8 @@ test('2. import WAV → transcription → compte rendu → modification → rech
   await page.getByRole('button', { name: 'Conserver mon texte' }).click();
 
   // global search (Ctrl+K), accent/case-insensitive
-  await page.keyboard.press('Control+k');
-  await page.getByRole('textbox', { name: 'Rechercher' }).last().fill('BUDGET VALIDE');
+  const search = await openGlobalSearch(page);
+  await search.getByRole('combobox', { name: 'Rechercher', exact: true }).fill('BUDGET VALIDE');
   await expect(page.locator('[role=listbox] [role=option]').first()).toContainText('validé');
   await page.keyboard.press('Escape');
 
@@ -104,7 +79,7 @@ test('3. quiz avec correction, chat avec citations, exports', async ({ page }) =
   await page.getByLabel(/Mars/).check();
   await page.getByText('Vrai', { exact: true }).click();
   await page.getByRole('button', { name: 'Corriger' }).click();
-  await expect(page.getByText('2 / 2')).toBeVisible();
+  await expect(page.getByRole('status').getByText('2 / 2', { exact: true })).toBeVisible();
 
   await page.goto(`${recordingUrl}?tab=chat`);
   await page.getByRole('textbox', { name: 'Votre question' }).fill('Quel budget ?');
@@ -231,14 +206,17 @@ test('7. tutoriel interactif : surbrillance des vrais éléments, avance quand o
   await expect(tour).toContainText('Suivre vos transcriptions');
   await p.locator('[data-tour="nav-recordings"]').click();
   await expect(p).toHaveURL(/\/recordings$/);
+  await expect(tour).toContainText('Fusionner plusieurs transcriptions');
+  await tour.getByRole('button', { name: 'Suivant' }).click();
   await expect(tour).toContainText('Ouvrir un enregistrement');
   await p.locator('[data-tour="rec-first"] a').first().click();
   await expect(tour).toContainText('Les onglets d’un enregistrement');
   await expect(p.locator('[data-tour="rec-tabs"]')).toBeVisible();
-  for (const t of ['Tout retrouver en un geste', 'Vos limites du jour', 'Besoin d’aide ?']) {
+  for (const t of ['Vos préférences de génération', 'Organiser vos cours et réunions', 'Discuter avec plusieurs sources', 'Comprendre un traitement en attente', 'Gérer votre stockage', 'Tout retrouver en un geste', 'Lire les quotas et les mesures par clé', 'Signaler un problème ou proposer une idée', 'Besoin d’aide ?']) {
     await tour.getByRole('button', { name: 'Suivant' }).click();
     await expect(tour).toContainText(t);
   }
+  await expect(tour).toContainText('Étape 19 sur 19');
   await tour.getByRole('button', { name: 'Terminer' }).click();
   await expect(tour).toBeHidden();
   await ctx.close();

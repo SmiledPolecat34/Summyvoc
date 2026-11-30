@@ -1,3 +1,4 @@
+import { ListSkeleton } from '../../components/LoadingSkeletons';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../services/api';
@@ -7,7 +8,7 @@ import { QuotaPanel } from '../dashboard/QuotaPanel';
 import { ReportsPanel } from './ReportsPanel';
 import { CopyText } from '../../components/CopyText';
 import { useConfirm } from '../../components/Confirm';
-import { Badge, Button, Dialog, Field, Input, PageHeader, Select, Skeleton } from '../../components/ui';
+import { Badge, Button, Dialog, Field, Input, PageHeader, Select } from '../../components/ui';
 
 interface AdminUser {
   id: string; name: string; email: string; role: 'ADMIN' | 'USER'; active: boolean;
@@ -45,18 +46,18 @@ export default function AdminPage() {
           {[['Comptes', stats.data.totals.users], ['Enregistrements', stats.data.totals.recordings], ['Documents', stats.data.totals.documents], ['Jobs en file', (stats.data.jobs.QUEUED ?? 0) + (stats.data.jobs.RUNNING ?? 0)], ['Jobs en échec', stats.data.jobs.FAILED ?? 0], ['Terminés', stats.data.jobs.COMPLETED ?? 0]].map(([l, v]) => <div key={String(l)}><dt className="text-xs text-muted">{l}</dt><dd className="text-xl font-semibold tabular-nums">{v}</dd></div>)}
         </dl>
       )}
-      {users.isLoading ? <Skeleton className="h-40 w-full" /> : (
-        <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-          <table className="w-full min-w-[40rem] text-sm">
+      {users.isLoading ? <ListSkeleton kind="users" /> : (
+        <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-line bg-surface">
+          <table className="responsive-table w-full text-sm">
             <thead><tr className="border-b border-line text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Utilisateur</th><th className="px-2 py-2 font-medium">Rôle</th><th className="px-2 py-2 font-medium">Aujourd’hui</th><th className="px-2 py-2 font-medium">Limites / jour</th><th className="px-4 py-2" /></tr></thead>
             <tbody className="divide-y divide-line">
               {users.data?.users.map((u) => (
                 <tr key={u.id} className={u.active ? '' : 'opacity-60'}>
-                  <td className="px-4 py-2.5"><p className="font-medium">{u.name}{!u.active && <span className="ml-2"><Badge tone="warn">Désactivé</Badge></span>}</p><p className="text-xs text-muted"><CopyText text={u.email} />{' '}· {u._count.recordings} enreg.</p></td>
-                  <td className="px-2"><Badge tone={u.role === 'ADMIN' ? 'accent' : 'neutral'}>{u.role}</Badge></td>
-                  <td className="px-2 text-xs text-muted">{Math.round(u.usageToday.audioMinutes)} min · {u.usageToday.llmRequests} req.</td>
-                  <td className="px-2 text-xs text-muted">{u.effectiveLimits.dailyAudioMinutes} min · {u.effectiveLimits.dailyLlmRequests} req. · {u.effectiveLimits.storageMb} Mo · cloud {u.effectiveLimits.cloudMb} Mo</td>
-                  <td className="px-4 text-right"><div className="flex justify-end gap-1">
+                  <td data-label="Utilisateur" className="px-4 py-2.5"><p className="font-medium">{u.name}{!u.active && <span className="ml-2"><Badge tone="warn">Désactivé</Badge></span>}</p><p className="text-xs text-muted"><CopyText text={u.email} />{' '}· {u._count.recordings} enreg.</p></td>
+                  <td data-label="Rôle" className="px-2"><Badge tone={u.role === 'ADMIN' ? 'accent' : 'neutral'}>{u.role}</Badge></td>
+                  <td data-label="Aujourd’hui" className="px-2 text-xs text-muted">{Math.round(u.usageToday.audioMinutes)} min · {u.usageToday.llmRequests} req.</td>
+                  <td data-label="Limites / jour" className="px-2 text-xs text-muted">{u.effectiveLimits.dailyAudioMinutes} min · {u.effectiveLimits.dailyLlmRequests} req. · {u.effectiveLimits.storageMb} Mo · cloud {u.effectiveLimits.cloudMb} Mo</td>
+                  <td data-label="Actions" className="px-4 text-right"><div className="flex flex-wrap justify-end gap-1">
                     <Button size="sm" variant="ghost" onClick={() => { setLimits(u); setLim({ audio: u.effectiveLimits.dailyAudioMinutes, llm: u.effectiveLimits.dailyLlmRequests, storage: u.effectiveLimits.storageMb, cloud: u.effectiveLimits.cloudMb }); }}>Limites</Button>
                     <Button size="sm" variant="ghost" onClick={() => { setReset(u); setNewPw(generatePassword()); }}>Mot de passe</Button>
                     {u.id !== me?.user.id && <Button size="sm" variant="ghost" onClick={() => patch.mutate({ id: u.id, body: { active: !u.active } })}>{u.active ? 'Désactiver' : 'Réactiver'}</Button>}
@@ -71,8 +72,8 @@ export default function AdminPage() {
       <section className="mt-10"><h2 className="mb-3 text-sm font-semibold">Quotas du service d’IA</h2><QuotaPanel /></section>
       {stats.data && stats.data.usage30d.length > 0 && (
         <section className="mt-10"><h2 className="mb-3 text-sm font-semibold">Consommation API (30 jours)</h2>
-          <div className="overflow-x-auto rounded-lg border border-line bg-surface"><table className="w-full min-w-[36rem] text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Utilisateur</th><th className="px-2 font-medium">Type</th><th className="px-2 font-medium">Modèle</th><th className="px-2 font-medium">Requêtes</th><th className="px-2 font-medium">Audio</th><th className="px-4 font-medium">Jetons (in/out)</th></tr></thead>
-            <tbody className="divide-y divide-line">{stats.data.usage30d.map((u, i) => <tr key={i}><td className="px-4 py-2">{u.user}</td><td className="px-2">{u.kind}</td><td className="px-2 font-mono text-xs">{u.model}</td><td className="px-2 tabular-nums">{u.requests}</td><td className="px-2 tabular-nums">{u.audioMinutes ? `${u.audioMinutes} min` : '—'}</td><td className="px-4 tabular-nums text-muted">{u.inputTokens} / {u.outputTokens}</td></tr>)}</tbody></table></div>
+          <div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-line bg-surface"><table className="responsive-table w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Utilisateur</th><th className="px-2 font-medium">Type</th><th className="px-2 font-medium">Modèle</th><th className="px-2 font-medium">Requêtes</th><th className="px-2 font-medium">Audio</th><th className="px-4 font-medium">Jetons (in/out)</th></tr></thead>
+            <tbody className="divide-y divide-line">{stats.data.usage30d.map((u, i) => <tr key={i}><td data-label="Utilisateur" className="px-4 py-2">{u.user}</td><td data-label="Type" className="px-2">{u.kind}</td><td data-label="Modèle" className="px-2 font-mono text-xs">{u.model}</td><td data-label="Requêtes" className="px-2 tabular-nums">{u.requests}</td><td data-label="Audio" className="px-2 tabular-nums">{u.audioMinutes ? `${u.audioMinutes} min` : '—'}</td><td data-label="Jetons (in/out)" className="px-4 tabular-nums text-muted">{u.inputTokens} / {u.outputTokens}</td></tr>)}</tbody></table></div>
           <p className="mt-2 text-xs text-muted">Les quotas du service d’IA sont globaux à la clé API : ces limites par utilisateur servent à répartir l’usage entre vous.</p>
         </section>
       )}

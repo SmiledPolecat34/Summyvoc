@@ -247,7 +247,7 @@ describe('stockage', () => {
     expect(await screen.findByText('25,0 Mo')).toBeInTheDocument();
     expect(screen.getByText(/utilisés sur 100 Mo/)).toBeInTheDocument();
     expect(screen.getByText('75,0 Mo')).toBeInTheDocument();
-    for (const l of ['Transcriptions', 'Comptes rendus et fiches', 'Flashcards', 'Quiz', 'Chat IA']) expect(screen.getByText(l)).toBeInTheDocument();
+    for (const l of ['Transcriptions', 'Comptes rendus et fiches', 'Flashcards', 'Quiz', 'Sumi']) expect(screen.getByText(l)).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Stockage utilisé' })).toHaveAttribute('aria-valuenow', '25');
   });
 
@@ -264,11 +264,11 @@ describe('stockage', () => {
   it('avertit à 80 % puis bloque l’alarme à 100 %', async () => {
     mockApi({ 'GET /auth/me': USER, 'GET /storage': data(85 * MB) });
     const { unmount } = renderPage(<StoragePage />);
-    expect(await screen.findByRole('status')).toHaveTextContent('se remplit');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('se remplit'));
     unmount();
     mockApi({ 'GET /auth/me': USER, 'GET /storage': data(100 * MB) });
     renderPage(<StoragePage />);
-    expect(await screen.findByRole('status')).toHaveTextContent('Stockage plein');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Stockage plein'));
   });
 
   it('supprime la sélection après confirmation détaillée (et seulement elle) ; rien si l’on annule', async () => {
@@ -388,6 +388,15 @@ describe('administration : signalements', () => {
     { id: 'b', type: 'SUGGESTION', message: 'Ajouter un mode sombre', userAgent: 'x', emailStatus: 'FAILED', emailError: 'Resend 422 : domaine non vérifié', createdAt: '2026-11-29T10:00:00Z', user: { name: 'Shaina', email: 'shaina@example.test' } },
     { id: 'c', type: 'OTHER', message: 'Question', userAgent: 'x', emailStatus: 'NOT_CONFIGURED', emailError: 'Envoi non configuré sur le serveur (RESEND_API_KEY)', createdAt: '2026-11-30T10:00:00Z', user: { name: 'Nom', email: 'n@example.test' } },
   ];
+
+  it('affiche un script signalé comme texte sans créer de balise HTML exécutable', async () => {
+    const message = 'Il y a un pb de div\n<script>alert("Hello world!")</script>\n<img src=x onerror="alert(1)">';
+    mockApi({ 'GET /auth/me': ADMIN, 'GET /admin/reports': { reports: [{ ...reports[0], message }] } });
+    const { container } = renderPage(<ReportsPanel />);
+    expect(await screen.findByText(/Hello world!/)).toHaveTextContent('<script>alert("Hello world!")</script>');
+    expect(container.querySelector('script')).toBeNull();
+    expect(container.querySelector('img')).toBeNull();
+  });
 
   it('liste les messages avec l’état d’envoi ; le renvoi n’est proposé que si l’e-mail n’est pas parti', async () => {
     mockApi({ 'GET /auth/me': ADMIN, 'GET /admin/reports': { reports } });

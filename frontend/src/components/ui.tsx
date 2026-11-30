@@ -24,7 +24,7 @@ export function Button({ variant = 'secondary', loading, size = 'md', className,
   );
 }
 
-const field = 'w-full rounded-lg border border-line bg-surface px-3 text-sm placeholder:text-muted/70 focus-visible:border-accent';
+const field = 'min-w-0 w-full rounded-lg border border-line bg-surface px-3 text-sm placeholder:text-muted/70 focus-visible:border-accent';
 export const Input = ({ className, ...p }: ComponentProps<'input'>) => <input {...p} className={cx(field, 'h-9', className)} />;
 /** Champ mot de passe avec bouton « afficher / masquer » (œil). À utiliser pour tout champ masqué. */
 export function PasswordInput({ className, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
@@ -102,20 +102,19 @@ export function EmptyState({ icon, title, children, action }: { icon: ReactNode;
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div>
+      <div className="min-w-0 max-w-full">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {sub && <p className="mt-1 text-sm text-muted">{sub}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
-// overflow-x-auto force aussi un défilement vertical en CSS : on le coupe (overflow-y-hidden), on garde 1 px de marge (pb-px) pour le
-// soulignement de l'onglet actif, et on masque la barre (le défilement reste possible au doigt / trackpad).
+// Wrap tabs on small screens rather than requiring horizontal scrolling.
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; icon?: ReactNode }[]; value: T; onChange: (t: T) => void }) {
   return (
-    <div role="tablist" className="-mx-1 flex gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line px-1 pb-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div role="tablist" className="flex w-full min-w-0 max-w-full flex-wrap gap-0.5 border-b border-line pb-px">
       {tabs.map((t) => (
         <button
           key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
@@ -146,13 +145,13 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
   }, [open]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cx('w-full rounded-xl border border-line bg-surface shadow-lg', wide ? 'max-w-2xl' : 'max-w-md')}>
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
+    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4 sm:pt-[8dvh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cx('flex max-h-[calc(100dvh-1rem)] w-full min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-lg sm:max-h-[84dvh]', wide ? 'max-w-2xl' : 'max-w-md')}>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
           <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} aria-label="Fermer" className="rounded-md p-1 text-muted hover:bg-sunken"><X className="size-4" /></button>
+          <button onClick={onClose} aria-label="Fermer" className="shrink-0 rounded-md p-1 text-muted hover:bg-sunken"><X className="size-4" /></button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-5">{children}</div>
       </div>
     </div>
   );

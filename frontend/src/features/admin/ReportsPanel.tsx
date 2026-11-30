@@ -1,8 +1,9 @@
+import { ListSkeleton, CardsSkeleton } from '../../components/LoadingSkeletons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { REPORT_TYPE_LABELS, type ReportType } from '@summyvoc/shared';
 import { api } from '../../services/api';
 import { errMsg, fmtDate, useToast } from '../../hooks/core';
-import { Badge, Button, Skeleton } from '../../components/ui';
+import { Badge, Button } from '../../components/ui';
 import { CopyText } from '../../components/CopyText';
 
 interface AdminReport {
@@ -30,7 +31,7 @@ export function EmailStatusCard() {
   });
   const m = q.data;
   if (q.isError) return null; // l'état est une aide : son absence ne doit pas gêner la liste des signalements
-  if (q.isLoading || !m) return <Skeleton className="mb-4 h-20 w-full" />;
+  if (q.isLoading || !m) return <CardsSkeleton />;
   return (
     <div className="mb-4 rounded-lg border border-line bg-surface p-4 text-sm" aria-label="Service e-mail">
       <div className="flex flex-wrap items-center gap-2">
@@ -67,14 +68,14 @@ export function ReportsPanel() {
     <section className="mt-10" aria-label="Signalements">
       <h2 className="mb-3 text-sm font-semibold">Signalements des utilisateurs</h2>
       <EmailStatusCard />
-      {q.isLoading ? <Skeleton className="h-24 w-full" /> : !q.data?.reports.length ? (
+      {q.isLoading ? <ListSkeleton rows={3} /> : !q.data?.reports.length ? (
         <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">Aucun signalement pour le moment.</p>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
           {q.data.reports.map((r) => {
             const st = STATUS[r.emailStatus];
             return (
-              <li key={r.id} className="p-4 text-sm">
+              <li key={r.id} className="min-w-0 p-4 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="accent">{REPORT_TYPE_LABELS[r.type]}</Badge>
                   <span className="font-medium">{r.user.name}</span>
@@ -85,7 +86,7 @@ export function ReportsPanel() {
                     {r.emailStatus !== 'SENT' && <Button size="sm" loading={resend.isPending && resend.variables === r.id} onClick={() => resend.mutate(r.id)}>Renvoyer l’e-mail</Button>}
                   </span>
                 </div>
-                <p className="mt-2 whitespace-pre-wrap">{r.message}</p>
+                <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.message}</p>
                 {r.emailError && <p className="mt-1 text-xs text-danger">{r.emailError}</p>}
               </li>
             );

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ADMIN, CSRF, importAndWait, login, newUser, wavUpload } from './helpers';
+import { ADMIN, CSRF, importAndWait, login, newUser, openGlobalSearch, wavUpload } from './helpers';
 
 /** Liste les éléments cliquables dont le curseur n'est pas celui attendu (main, ou « interdit » si désactivé). */
 async function badCursors(page: Page) {
@@ -69,6 +69,7 @@ test.describe('thème, navigation et accessibilité', () => {
   test('lien d’évitement au clavier et titre de page unique', async ({ browser }) => {
     const u = await newUser(browser, 'Clavier');
     await u.page.goto('/recordings');
+    await expect(u.page.getByRole('heading', { name: 'Mes transcriptions', exact: true })).toBeVisible();
     await u.page.keyboard.press('Tab');
     await expect(u.page.getByRole('link', { name: 'Aller au contenu' })).toBeFocused();
     await expect(u.page.getByRole('heading', { level: 1 })).toHaveCount(1);
@@ -85,7 +86,7 @@ test.describe('thème, navigation et accessibilité', () => {
   test('Échap ferme la recherche globale ; le focus revient sur la page', async ({ browser }) => {
     const u = await newUser(browser, 'Echap');
     await u.page.goto('/');
-    await u.page.keyboard.press('Control+k');
+    await openGlobalSearch(u.page);
     await expect(u.page.getByRole('dialog', { name: 'Recherche globale' })).toBeVisible();
     await u.page.keyboard.press('Escape');
     await expect(u.page.getByRole('dialog', { name: 'Recherche globale' })).toHaveCount(0);

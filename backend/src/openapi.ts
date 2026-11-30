@@ -13,6 +13,7 @@ const OPS: Op[] = [
   ['get', '/admin/stats', 'Admin', 'Statistiques d’usage globales'],
   ['get', '/recordings', 'Recordings', 'Lister (pagination, filtres)'],
   ['post', '/recordings', 'Recordings', 'Créer un enregistrement en direct'],
+  ['post', '/recordings/merge', 'Recordings', 'Fusionner plusieurs transcriptions dans l’ordre choisi, conserver ou supprimer les originales'],
   ['get', '/recordings/{id}', 'Recordings', 'Détail'],
   ['patch', '/recordings/{id}', 'Recordings', 'Titre, dossier, favori, tags'],
   ['delete', '/recordings/{id}', 'Recordings', 'Supprimer définitivement'],

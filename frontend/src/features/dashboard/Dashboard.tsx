@@ -1,3 +1,4 @@
+import { DashboardSkeleton } from '../../components/LoadingSkeletons';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -8,7 +9,7 @@ import { fmtDate, fmtDuration, useAuth } from '../../hooks/core';
 import { QuotaPanel } from './QuotaPanel';
 import { JobDetail } from '../jobs/JobDetail';
 import { JobItem } from '../jobs/JobsPage';
-import { Badge, Button, EmptyState, PageHeader, Skeleton, StatusBadge } from '../../components/ui';
+import { Badge, Button, EmptyState, PageHeader, StatusBadge } from '../../components/ui';
 
 interface Dash {
   counts: { recordings: number; totalSeconds: number; summaries: number; studySheets: number; quizzes: number; flashcards: number };
@@ -35,7 +36,7 @@ export default function Dashboard() {
     <>
       <PageHeader title={`Bonjour ${me?.user.name.split(' ')[0] ?? ''}`} sub="Votre activité en un coup d’œil." actions={<><Link to="/import"><Button><Upload className="size-4" />Importer</Button></Link><Link to="/record"><Button variant="primary"><Mic className="size-4" />Enregistrer</Button></Link></>} />
       {q.isLoading || !d ? (
-        <div className="space-y-4"><Skeleton className="h-16 w-full" /><Skeleton className="h-48 w-full" /></div>
+        <DashboardSkeleton />
       ) : (
         <div className="space-y-10">
           <dl className="grid grid-cols-2 gap-x-8 gap-y-4 border-b border-line pb-8 sm:grid-cols-3 lg:grid-cols-6">

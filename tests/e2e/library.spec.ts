@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CSRF, acceptConfirm, importAndWait, newUser, wavUpload } from './helpers';
+import { CSRF, acceptConfirm, importAndWait, newUser, openGlobalSearch, wavUpload } from './helpers';
 
 const create = (page: import('@playwright/test').Page, title: string, extra: object = {}) =>
   page.request.post('/api/recordings', { headers: CSRF, data: { title, ...extra } });
@@ -17,7 +17,7 @@ test.describe('dossiers', () => {
     await expect(u.page.getByText('0 enregistrement(s)')).toBeVisible();
 
     await u.page.goto(`/recordings/${id}`);
-    await u.page.getByLabel('Dossier').selectOption({ label: 'Droit' });
+    await u.page.getByRole('combobox', { name: 'Dossier', exact: true }).selectOption({ label: 'Droit' });
     await u.page.goto('/folders');
     await expect(u.page.getByText('1 enregistrement(s)')).toBeVisible();
     await u.page.getByRole('link', { name: 'Droit' }).click();
@@ -52,7 +52,7 @@ test.describe('dossiers', () => {
 
     // ranger l'enregistrement dans le sous-dossier (liste déroulante indentée), puis le retrouver depuis le dossier parent
     await u.page.goto(`/recordings/${id}`);
-    await u.page.getByLabel('Dossier').selectOption({ label: '  ↳ Droit pénal' });
+    await u.page.getByRole('combobox', { name: 'Dossier', exact: true }).selectOption({ label: '  ↳ Droit pénal' });
     await u.page.goto('/folders');
     await u.page.getByRole('link', { name: 'Études' }).click();
     await expect(u.page.getByText('Cours de pénal')).toBeVisible(); // sous-dossiers compris
@@ -69,19 +69,22 @@ test.describe('dossiers', () => {
     await u.ctx.close();
   });
 
-  test('chat IA : choisir un dossier entier ou un fichier précis comme sources', async ({ browser }) => {
+  test('Sumi : choisir un dossier entier ou un fichier précis comme sources', async ({ browser }) => {
     const u = await newUser(browser, 'Sources');
     const a = await importAndWait(u.page, wavUpload('s1.wav'), 'Source un');
     await importAndWait(u.page, wavUpload('s2.wav'), 'Source deux');
     const folder = (await (await u.page.request.post('/api/folders', { headers: CSRF, data: { name: 'Lot' } })).json()).folder.id as string;
     expect((await u.page.request.patch(`/api/recordings/${a}`, { headers: CSRF, data: { folderId: folder } })).ok()).toBe(true);
     await u.page.goto('/chat');
+    await u.page.getByRole('button', { name: 'Choisir les sources' }).click();
     await expect(u.page.getByText('(0/50)')).toBeVisible();
     await u.page.getByRole('checkbox', { name: /Dossier Lot \(1 enregistrement\)/ }).check();
     await expect(u.page.getByText('(1/50)')).toBeVisible();
     await u.page.getByText('Source deux').click(); // un fichier en plus du dossier
     await expect(u.page.getByText('(2/50)')).toBeVisible();
-    await expect(u.page.getByText('Interrogez 2 enregistrements')).toBeVisible();
+    await u.page.getByRole('button', { name: 'Utiliser ces sources (2)' }).click();
+    await expect(u.page.getByText(/Appuyez-vous sur 2 sources/)).toBeVisible();
+    await u.page.getByRole('button', { name: '2 sources', exact: true }).click();
     await u.page.getByRole('button', { name: 'Tout désélectionner' }).click();
     await expect(u.page.getByText('(0/50)')).toBeVisible();
     await u.ctx.close();
@@ -178,8 +181,8 @@ test.describe('recherche globale (Ctrl+K)', () => {
     const u = await newUser(browser, 'Palette');
     const id = await importAndWait(u.page, wavUpload('p.wav'), 'Séminaire alpha');
     await u.page.goto('/');
-    await u.page.keyboard.press('Control+k');
-    await u.page.getByRole('textbox', { name: 'Rechercher' }).last().fill('seminaire');
+    const search = await openGlobalSearch(u.page);
+    await search.getByRole('combobox', { name: 'Rechercher', exact: true }).fill('seminaire');
     const first = u.page.locator('[role=listbox] [role=option]').first();
     await expect(first).toContainText('Séminaire alpha');
     await first.click();
@@ -192,8 +195,9 @@ test.describe('recherche globale (Ctrl+K)', () => {
     await importAndWait(a.page, wavUpload('secret.wav'), 'Plan secret confidentiel');
     const b = await newUser(browser, 'Bob');
     await b.page.goto('/');
-    await b.page.keyboard.press('Control+k');
-    await b.page.getByRole('textbox', { name: 'Rechercher' }).last().fill('confidentiel');
+    const search = await openGlobalSearch(b.page);
+    await search.getByRole('combobox', { name: 'Rechercher', exact: true }).fill('confidentiel');
+    await expect(search.getByText('Aucun résultat pour « confidentiel ».')).toBeVisible();
     await expect(b.page.locator('[role=listbox] [role=option]')).toHaveCount(0);
     expect((await (await b.page.request.get('/api/search?q=confidentiel')).json()).results).toEqual([]);
     await a.ctx.close();

@@ -1,3 +1,4 @@
+import { CardsSkeleton } from '../../components/LoadingSkeletons';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Layers, Sparkles } from 'lucide-react';
@@ -5,7 +6,7 @@ import { api } from '../../services/api';
 import type { Flashcard } from '../../services/types';
 import { errMsg, useToast } from '../../hooks/core';
 import { useRunJob } from '../../hooks/jobs';
-import { Button, EmptyState, JobProgress, Progress, Skeleton } from '../../components/ui';
+import { Button, EmptyState, JobProgress, Progress } from '../../components/ui';
 
 export function FlashcardDeck({ recordingId, dueOnly }: { recordingId?: string; dueOnly?: boolean }) {
   const qc = useQueryClient();
@@ -23,7 +24,7 @@ export function FlashcardDeck({ recordingId, dueOnly }: { recordingId?: string; 
   const cards = useMemo(() => q.data?.cards ?? [], [q.data]);
   const mastered = cards.filter((c) => c.box >= 3).length;
 
-  if (q.isLoading) return <Skeleton className="h-56 w-full max-w-xl" />;
+  if (q.isLoading) return <CardsSkeleton count={1} />;
   const card = cards[idx];
   if (!card) return cards.length ? (
     <div className="max-w-xl rounded-xl border border-line bg-surface p-8 text-center"><p className="text-lg font-semibold">Session terminée</p><p className="mt-1 text-sm text-muted">{done} carte(s) révisée(s). {mastered} maîtrisée(s) sur {cards.length}.</p><Button className="mt-4" onClick={() => { setIdx(0); setDone(0); void q.refetch(); }}>Recommencer</Button></div>

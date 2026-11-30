@@ -73,7 +73,7 @@ export default function ImportPage() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Importer un fichier" sub="Audio ou vidéo : le son est extrait, compressé et transcrit. PDF : le texte est extrait. Ensuite : compte rendu, fiches, quiz, chat IA." />
+      <PageHeader title="Importer un fichier" sub="Audio ou vidéo : le son est extrait, compressé et transcrit. PDF : le texte est extrait. Ensuite : compte rendu, fiches, quiz, Sumi." />
       <div
         data-tour="import-drop"
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop}

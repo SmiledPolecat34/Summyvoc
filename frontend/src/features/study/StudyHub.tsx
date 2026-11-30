@@ -1,3 +1,4 @@
+import { CardsSkeleton, ListSkeleton } from '../../components/LoadingSkeletons';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { Plus } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Recording } from '../../services/types';
 import { fmtDate } from '../../hooks/core';
-import { Button, Dialog, EmptyState, PageHeader, Skeleton, Tabs } from '../../components/ui';
+import { Button, Dialog, EmptyState, PageHeader, Tabs } from '../../components/ui';
 import { QuizGenerator, type QuizListItem } from '../quizzes/QuizTab';
 import { FlashcardDeck } from '../flashcards/FlashcardsTab';
 
@@ -21,7 +22,7 @@ export default function StudyHub() {
       <PageHeader title="Quiz et flashcards" sub="Révisez à partir d’une ou plusieurs transcriptions." actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" />Nouveau quiz</Button>} />
       <Tabs tabs={[{ id: 'quizzes' as const, label: 'Quiz' }, { id: 'cards' as const, label: 'Flashcards à réviser' }]} value={tab} onChange={setTab} />
       <div className="pt-6">
-        {tab === 'quizzes' ? (quizzes.isLoading ? <Skeleton className="h-24 w-full" /> : quizzes.data?.quizzes.length === 0 ? (
+        {tab === 'quizzes' ? (quizzes.isLoading ? <CardsSkeleton /> : quizzes.data?.quizzes.length === 0 ? (
           <EmptyState icon={<Plus />} title="Aucun quiz" action={<Button variant="primary" onClick={() => setCreating(true)}>Créer un quiz</Button>}>Les questions sont générées uniquement à partir de vos transcriptions.</EmptyState>
         ) : (
           <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
@@ -32,7 +33,7 @@ export default function StudyHub() {
       <Dialog open={creating} onClose={() => setCreating(false)} title="Nouveau quiz" wide>
         <p className="mb-2 text-sm font-medium">Sources ({picked.length} sélectionnée(s))</p>
         <div className="mb-5 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-line p-2">
-          {recs.isLoading ? <Skeleton className="h-8 w-full" /> : recs.data?.items.length === 0 ? <p className="p-2 text-sm text-muted">Aucune transcription terminée.</p> : recs.data?.items.map((r) => (
+          {recs.isLoading ? <ListSkeleton kind="sources" rows={3} /> : recs.data?.items.length === 0 ? <p className="p-2 text-sm text-muted">Aucune transcription terminée.</p> : recs.data?.items.map((r) => (
             <label key={r.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sunken"><input type="checkbox" className="accent-[var(--accent)]" checked={picked.includes(r.id)} onChange={() => setPicked((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id].slice(0, 10)))} />{r.title}</label>
           ))}
         </div>

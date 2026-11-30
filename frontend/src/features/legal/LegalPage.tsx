@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, Mic } from 'lucide-react';
+import { ArrowLeft, Check, Copy } from 'lucide-react';
+import { BrandLogo } from '../../components/BrandLogo';
 import { useAuth } from '../../hooks/core';
 import { LEGAL, bySlug } from './content';
 
@@ -16,7 +17,7 @@ export default function LegalPage() {
   return (
     <div className="mx-auto max-w-3xl px-5 py-8 sm:px-8">
       <header className="mb-8 flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight"><span className="grid size-7 place-items-center rounded-lg bg-accent text-accent-ink"><Mic className="size-4" aria-hidden /></span>Summyvoc</Link>
+        <Link to="/" aria-label="Summyvoc, accueil"><BrandLogo /></Link>
         <Link to={me ? '/help' : '/login'} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" />{me ? 'Retour à l’aide' : 'Retour à la connexion'}</Link>
       </header>
       <nav aria-label="Documents" className="-mx-1 mb-8 flex flex-wrap gap-1">

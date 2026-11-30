@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN, CSRF, login, newUser, submitLogin } from './helpers';
+import { ADMIN, CSRF, login, newUser, openGlobalSearch, submitLogin } from './helpers';
 
 test.describe('connexion', () => {
   test('mauvais mot de passe : message clair, on reste sur la page de connexion', async ({ page }) => {
@@ -120,9 +120,11 @@ test.describe('en-têtes de sécurité et XSS', () => {
     await u.page.goto('/recordings');
     await expect(u.page.getByText(evil[0]!, { exact: false }).first()).toBeVisible(); // visible littéralement
     await u.page.goto('/folders');
-    await expect(u.page.getByText(evil[1]!, { exact: false }).first()).toBeVisible();
-    await u.page.keyboard.press('Control+k');
-    await u.page.getByRole('textbox', { name: 'Rechercher' }).last().fill('img');
+    await expect(u.page.getByRole('link', { name: evil[1]!, exact: true })).toBeVisible();
+    const search = await openGlobalSearch(u.page);
+    await search.getByRole('combobox', { name: 'Rechercher', exact: true }).fill('img');
+    await expect(search.getByRole('option').first()).toBeVisible();
+    expect(await u.page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
     expect(dialogs).toEqual([]);
     expect(await u.page.locator('img[src="x"]').count()).toBe(0);
     expect(await u.page.locator('script', { hasText: '__xss' }).count()).toBe(0);

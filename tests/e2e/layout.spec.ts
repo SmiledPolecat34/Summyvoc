@@ -25,7 +25,7 @@ async function expectSingleScrollbar(page: Page, label: string) {
 test.describe('une seule barre de défilement', () => {
   test('REGRESSION : un quiz long ne déclenche pas de 2e barre (cases invisibles en position absolue)', async ({ browser }) => {
     const u = await newUser(browser, 'Scroll');
-    await u.page.setViewportSize(SMALL);
+    await u.page.setViewportSize({ ...SMALL, height: 320 });
     const id = await importAndWait(u.page, wavUpload('quiz.wav'), 'Source du quiz');
     const g = await u.page.request.post('/api/quizzes/generate', { headers: CSRF, data: { recordingIds: [id], count: 2, types: ['mcq_single', 'true_false'] } });
     expect(g.status()).toBe(202);
