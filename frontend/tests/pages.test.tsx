@@ -264,11 +264,11 @@ describe('stockage', () => {
   it('avertit à 80 % puis bloque l’alarme à 100 %', async () => {
     mockApi({ 'GET /auth/me': USER, 'GET /storage': data(85 * MB) });
     const { unmount } = renderPage(<StoragePage />);
-    expect(await screen.findByRole('status')).toHaveTextContent('se remplit');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('se remplit'));
     unmount();
     mockApi({ 'GET /auth/me': USER, 'GET /storage': data(100 * MB) });
     renderPage(<StoragePage />);
-    expect(await screen.findByRole('status')).toHaveTextContent('Stockage plein');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Stockage plein'));
   });
 
   it('supprime la sélection après confirmation détaillée (et seulement elle) ; rien si l’on annule', async () => {

@@ -1,10 +1,11 @@
+import { ListSkeleton } from '../../components/LoadingSkeletons';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RotateCcw } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Doc, DocVersion } from '../../services/types';
 import { errMsg, useToast } from '../../hooks/core';
-import { Button, EmptyState, Select, Skeleton } from '../../components/ui';
+import { Button, EmptyState, Select } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
 
 const SRC: Record<string, string> = { GENERATED: 'Générée par l’IA', MANUAL: 'Modification manuelle', RESTORED: 'Restaurée', SECTION: 'Section régénérée' };
@@ -41,7 +42,7 @@ export function VersionsTab({ recordingId }: { recordingId: string }) {
     onError: (e) => toast(errMsg(e), 'error'),
   });
 
-  if (docs.isLoading) return <Skeleton className="h-32 w-full" />;
+  if (docs.isLoading) return <ListSkeleton rows={3} />;
   if (!doc) return <EmptyState icon={<RotateCcw />} title="Aucun historique">Générez un compte rendu ou une fiche : chaque génération et modification crée une version.</EmptyState>;
   const versions = vq.data?.versions ?? [];
   const other = versions.find((v) => v.version === cmp);

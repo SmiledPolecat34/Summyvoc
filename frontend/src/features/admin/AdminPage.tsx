@@ -1,3 +1,4 @@
+import { ListSkeleton } from '../../components/LoadingSkeletons';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../services/api';
@@ -7,7 +8,7 @@ import { QuotaPanel } from '../dashboard/QuotaPanel';
 import { ReportsPanel } from './ReportsPanel';
 import { CopyText } from '../../components/CopyText';
 import { useConfirm } from '../../components/Confirm';
-import { Badge, Button, Dialog, Field, Input, PageHeader, Select, Skeleton } from '../../components/ui';
+import { Badge, Button, Dialog, Field, Input, PageHeader, Select } from '../../components/ui';
 
 interface AdminUser {
   id: string; name: string; email: string; role: 'ADMIN' | 'USER'; active: boolean;
@@ -45,7 +46,7 @@ export default function AdminPage() {
           {[['Comptes', stats.data.totals.users], ['Enregistrements', stats.data.totals.recordings], ['Documents', stats.data.totals.documents], ['Jobs en file', (stats.data.jobs.QUEUED ?? 0) + (stats.data.jobs.RUNNING ?? 0)], ['Jobs en échec', stats.data.jobs.FAILED ?? 0], ['Terminés', stats.data.jobs.COMPLETED ?? 0]].map(([l, v]) => <div key={String(l)}><dt className="text-xs text-muted">{l}</dt><dd className="text-xl font-semibold tabular-nums">{v}</dd></div>)}
         </dl>
       )}
-      {users.isLoading ? <Skeleton className="h-40 w-full" /> : (
+      {users.isLoading ? <ListSkeleton kind="users" /> : (
         <div className="overflow-x-auto rounded-lg border border-line bg-surface">
           <table className="w-full min-w-[40rem] text-sm">
             <thead><tr className="border-b border-line text-left text-xs text-muted"><th className="px-4 py-2 font-medium">Utilisateur</th><th className="px-2 py-2 font-medium">Rôle</th><th className="px-2 py-2 font-medium">Aujourd’hui</th><th className="px-2 py-2 font-medium">Limites / jour</th><th className="px-4 py-2" /></tr></thead>

@@ -1,7 +1,7 @@
 import type { Response } from 'express';
 import { Router } from 'express';
-import { CHAT_MAX_SOURCES, chatSendSchema, formatPosition } from '@summyvoc/shared';
-import { assertQuota, h, logger, notFound, parse, prisma } from '../../shared/core.js';
+import { CHAT_MAX_SOURCES, chatSendSchema, chatUpdateSchema, formatPosition } from '@summyvoc/shared';
+import { assertQuota, badRequest, h, logger, notFound, parse, prisma } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { retrieveContext } from '../documents/context.js';
 import { SAFETY_RULES } from '../documents/documents.js';
@@ -64,7 +64,8 @@ chatRouter.post(
           if (!body.recordingIds?.length) throw notFound('Sélectionnez au moins un enregistrement');
           const owned = await prisma.recording.count({ where: { userId, id: { in: body.recordingIds } } });
           if (owned !== new Set(body.recordingIds).size) throw notFound('Enregistrement introuvable');
-          return prisma.chatConversation.create({ data: { userId, title: body.message.slice(0, 60), recordingIds: body.recordingIds } });
+          const recordingIds = [...new Set(body.recordingIds)];
+          return prisma.chatConversation.create({ data: { userId, title: body.message.slice(0, 60), recordingIds, initialRecordingIds: recordingIds } });
         })();
     await prisma.chatMessage.create({ data: { conversationId: conv.id, role: 'user', content: body.message } });
     startSse(res);
@@ -111,6 +112,22 @@ chatRouter.get('/chat/conversations', h(async (req, res) => {
 chatRouter.get('/chat/conversations/:id', h(async (req, res) => {
   const c = await ownedConversation(req.user!.id, String(req.params.id));
   res.json({ conversation: c, messages: await prisma.chatMessage.findMany({ where: { conversationId: c.id }, orderBy: { createdAt: 'asc' } }) });
+}));
+
+chatRouter.patch('/chat/conversations/:id', h(async (req, res) => {
+  const c = await ownedConversation(req.user!.id, String(req.params.id));
+  const body = parse(chatUpdateSchema, req.body);
+  // Legacy conversations created before the migration keep their existing sources as the immutable baseline.
+  const initial = c.initialRecordingIds.length ? c.initialRecordingIds : c.recordingIds;
+  const recordingIds = body.recordingIds ? [...new Set(body.recordingIds)] : undefined;
+  if (recordingIds) {
+    if (initial.some((id) => !recordingIds.includes(id))) throw badRequest('Les sources choisies à la création de la discussion doivent être conservées.');
+    const added = recordingIds.filter((id) => !initial.includes(id));
+    const count = await prisma.recording.count({ where: { userId: req.user!.id, status: 'COMPLETED', id: { in: added } } });
+    if (count !== added.length) throw notFound('Source terminée introuvable');
+  }
+  const conversation = await prisma.chatConversation.update({ where: { id: c.id }, data: { ...(body.title !== undefined && { title: body.title }), ...(recordingIds && { recordingIds, initialRecordingIds: initial }) } });
+  res.json({ conversation });
 }));
 
 chatRouter.delete('/chat/conversations/:id', h(async (req, res) => {

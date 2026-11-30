@@ -1,3 +1,4 @@
+import { ListSkeleton } from '../../components/LoadingSkeletons';
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { BookOpen, FileText, GraduationCap, Mic, Star } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Folder, Recording } from '../../services/types';
 import { fmtDate, fmtIn, fmtLength } from '../../hooks/core';
-import { Button, EmptyState, Input, PageHeader, Progress, Skeleton, StatusBadge } from '../../components/ui';
+import { Button, EmptyState, Input, PageHeader, Progress, StatusBadge } from '../../components/ui';
 import { folderPath } from '../dashboard/folderTree';
 import { MergeRecordingsDialog } from './MergeRecordingsDialog';
 
@@ -56,7 +57,7 @@ export default function RecordingsList({ mode }: { mode: Mode }) {
         </nav>
       )}
       <div className="mb-4 max-w-sm"><Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Filtrer par titre ou tag…" aria-label="Filtrer" /></div>
-      {q.isLoading ? <div className="space-y-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div> : q.data?.items.length === 0 ? (
+      {q.isLoading ? <ListSkeleton /> : q.data?.items.length === 0 ? (
         <EmptyState icon={mode === 'STUDY_SHEET' ? <GraduationCap /> : mode === 'SUMMARY' ? <BookOpen /> : <FileText />} title="Rien à afficher">{mode === 'all' ? 'Enregistrez ou importez un fichier pour commencer.' : 'Aucun enregistrement ne correspond à ce filtre.'}</EmptyState>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">

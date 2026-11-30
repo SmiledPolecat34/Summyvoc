@@ -1,10 +1,11 @@
+import { DocumentSkeleton } from '../../components/LoadingSkeletons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Pencil, Search } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Segment } from '../../services/types';
 import { errMsg, fmtPos, useToast } from '../../hooks/core';
-import { Button, EmptyState, Input, Skeleton, Textarea } from '../../components/ui';
+import { Button, EmptyState, Input, Textarea } from '../../components/ui';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -49,7 +50,7 @@ export function TranscriptTab({ recordingId, ready, startAt, isDoc = false }: { 
     return out;
   };
 
-  if (q.isLoading) return <Skeleton className="h-48 w-full" />;
+  if (q.isLoading) return <DocumentSkeleton />;
   if (segs.length === 0) return <EmptyState icon={<Search />} title={ready ? 'Transcription vide' : 'En attente de la transcription'}>{ready ? 'Aucune parole n’a été détectée.' : 'Les segments apparaîtront ici au fur et à mesure.'}</EmptyState>;
 
   return (

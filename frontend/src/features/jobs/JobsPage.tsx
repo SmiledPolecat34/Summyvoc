@@ -1,9 +1,10 @@
+import { ListSkeleton } from '../../components/LoadingSkeletons';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Activity } from 'lucide-react';
 import { api } from '../../services/api';
 import { fmtDate, fmtIn } from '../../hooks/core';
-import { EmptyState, PageHeader, ProgressMini, Skeleton, StatusBadge } from '../../components/ui';
+import { EmptyState, PageHeader, ProgressMini, StatusBadge } from '../../components/ui';
 import { JOB_LABEL, JobDetail, jobStep, type JobRow } from './JobDetail';
 
 /** One clickable row, shared by the dashboard and the Traitements page. */
@@ -37,7 +38,7 @@ export default function JobsPage() {
   return (
     <>
       <PageHeader title="Traitements" sub="Transcriptions, générations et exports. Cliquez sur un traitement pour voir où il en est, en direct." />
-      {q.isLoading ? <Skeleton className="h-32 w-full" /> : q.data?.length === 0 ? (
+      {q.isLoading ? <ListSkeleton kind="jobs" /> : q.data?.length === 0 ? (
         <EmptyState icon={<Activity />} title="Aucun traitement">Les transcriptions et générations lancées apparaîtront ici.</EmptyState>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">{q.data?.map((j) => <JobItem key={j.id} j={j} onOpen={setOpen} />)}</ul>

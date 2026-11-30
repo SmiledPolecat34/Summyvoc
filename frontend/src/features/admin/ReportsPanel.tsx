@@ -1,8 +1,9 @@
+import { ListSkeleton, CardsSkeleton } from '../../components/LoadingSkeletons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { REPORT_TYPE_LABELS, type ReportType } from '@summyvoc/shared';
 import { api } from '../../services/api';
 import { errMsg, fmtDate, useToast } from '../../hooks/core';
-import { Badge, Button, Skeleton } from '../../components/ui';
+import { Badge, Button } from '../../components/ui';
 import { CopyText } from '../../components/CopyText';
 
 interface AdminReport {
@@ -30,7 +31,7 @@ export function EmailStatusCard() {
   });
   const m = q.data;
   if (q.isError) return null; // l'état est une aide : son absence ne doit pas gêner la liste des signalements
-  if (q.isLoading || !m) return <Skeleton className="mb-4 h-20 w-full" />;
+  if (q.isLoading || !m) return <CardsSkeleton />;
   return (
     <div className="mb-4 rounded-lg border border-line bg-surface p-4 text-sm" aria-label="Service e-mail">
       <div className="flex flex-wrap items-center gap-2">
@@ -67,7 +68,7 @@ export function ReportsPanel() {
     <section className="mt-10" aria-label="Signalements">
       <h2 className="mb-3 text-sm font-semibold">Signalements des utilisateurs</h2>
       <EmailStatusCard />
-      {q.isLoading ? <Skeleton className="h-24 w-full" /> : !q.data?.reports.length ? (
+      {q.isLoading ? <ListSkeleton rows={3} /> : !q.data?.reports.length ? (
         <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">Aucun signalement pour le moment.</p>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">

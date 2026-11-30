@@ -1,3 +1,4 @@
+import { RecordingSkeleton } from '../../components/LoadingSkeletons';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { BookOpen, Download, FileText, GraduationCap, History, LayoutList, Messa
 import { api } from '../../services/api';
 import type { DocSummary, ExternalExport, Folder, Job, Recording } from '../../services/types';
 import { errMsg, fmtDate, fmtDuration, fmtHour, fmtIn, useToast, fmtLength } from '../../hooks/core';
-import { Badge, Button, Input, Progress, Select, Skeleton, StatusBadge, Tabs } from '../../components/ui';
+import { Badge, Button, Input, Progress, Select, StatusBadge, Tabs } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
 import { TranscriptTab } from './TranscriptTab';
 import { DocumentTab } from '../documents/DocumentTab';
@@ -49,7 +50,7 @@ export default function RecordingPage() {
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['recordings'] }); nav('/recordings'); },
   });
 
-  if (q.isLoading) return <div className="space-y-3"><Skeleton className="h-8 w-80" /><Skeleton className="h-64 w-full" /></div>;
+  if (q.isLoading) return <RecordingSkeleton />;
   if (q.isError || !q.data) return <p role="alert" className="text-danger">{errMsg(q.error)}</p>;
   const { recording: r, documents, jobs, exports, audio } = q.data;
   const done = r.status === 'COMPLETED';

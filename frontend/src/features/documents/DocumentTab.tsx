@@ -1,3 +1,4 @@
+import { DocumentSkeleton } from '../../components/LoadingSkeletons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Eye, EyeOff, Pencil, RefreshCw, Sparkles } from 'lucide-react';
@@ -6,7 +7,7 @@ import { ApiError, api } from '../../services/api';
 import type { Doc } from '../../services/types';
 import { errMsg, useAuth, useToast } from '../../hooks/core';
 import { useRunJob } from '../../hooks/jobs';
-import { Button, Dialog, EmptyState, Field, Input, JobProgress, Select, Skeleton, Textarea } from '../../components/ui';
+import { Button, Dialog, EmptyState, Field, Input, JobProgress, Select, Textarea } from '../../components/ui';
 import { Markdown } from '../../components/Markdown';
 import { DocEditor } from './DocEditor';
 import { hasAnswers, hideAnswers } from './answers';
@@ -15,7 +16,7 @@ import { KIND_LABEL } from './generationLabels';
 type DocumentTabProps = { recordingId: string; type: 'SUMMARY' | 'STUDY_SHEET'; ready: boolean };
 export function DocumentTab(props: DocumentTabProps) {
   const { me, loading } = useAuth();
-  if (loading) return <Skeleton className="h-48 w-full" />;
+  if (loading) return <DocumentSkeleton form />;
   return <DocumentContent key={`${me?.user.id}:${props.recordingId}:${props.type}`} {...props} defaults={resolveGenerationPreferences(me?.user.preferences?.generation)} />;
 }
 
@@ -70,7 +71,7 @@ function DocumentContent({ recordingId, type, ready, defaults }: DocumentTabProp
 
   const headings = useMemo(() => (doc?.contentMd.match(/^## .+$/gm) ?? []).map((h) => h.slice(3).trim()), [doc?.contentMd]);
 
-  if (q.isLoading) return <Skeleton className="h-48 w-full" />;
+  if (q.isLoading) return <DocumentSkeleton form />;
   if (!ready) return <EmptyState icon={<Sparkles />} title="Disponible après la transcription">La génération s’appuie sur le texte transcrit.</EmptyState>;
 
   const options = (

@@ -43,7 +43,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const fullChat = loc.pathname === '/chat' || loc.pathname.startsWith('/chat/')
     || (loc.pathname.startsWith('/recordings/') && new URLSearchParams(loc.search).get('tab') === 'chat');
-  useHotkey('ctrl+k', () => setPalette(true));
+  const openSearch = () => { setOpen(false); setPalette(true); };
+  useHotkey('ctrl+k', openSearch);
   const quota = me?.quota;
   const storage = useQuery({ queryKey: ['storage-summary'], queryFn: () => api<StorageSummary>('/storage/summary'), staleTime: 60_000, enabled: Boolean(me) });
   const prefs = me?.user.preferences as { tutorialDone?: boolean } | undefined;
@@ -73,14 +74,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
     <div className="flex h-full overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2">Aller au contenu</a>
       {open && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setOpen(false)} />}
-      <aside className={cx('fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-transform lg:static lg:translate-x-0', open ? 'translate-x-0' : '-translate-x-full')}>
+      <aside className={cx('fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-transform lg:static lg:translate-x-0', open ? 'visible translate-x-0' : 'invisible -translate-x-full lg:visible')}>
         <div className="flex h-14 items-center justify-between px-4">
           <button onClick={() => nav('/')} className="flex items-center gap-2 font-semibold tracking-tight">
             <BrandLogo markClassName="size-8" />
           </button>
           <button className="rounded-md p-1 text-muted lg:hidden" onClick={() => setOpen(false)} aria-label="Fermer le menu"><X className="size-5" /></button>
         </div>
-        <button data-tour="nav-search" onClick={() => setPalette(true)} className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-lg border border-line px-2.5 text-sm text-muted hover:bg-sunken">
+        <button data-tour="nav-search" onClick={openSearch} className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-lg border border-line px-2.5 text-sm text-muted hover:bg-sunken">
           <Search className="size-4" aria-hidden /> Rechercher
           <kbd className="ml-auto rounded border border-line px-1.5 text-[11px]">Ctrl K</kbd>
         </button>
@@ -115,7 +116,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 lg:hidden">
           <button onClick={() => setOpen(true)} aria-label="Ouvrir le menu" className="rounded-md p-1.5 hover:bg-sunken"><Menu className="size-5" /></button>
           <BrandLogo markClassName="size-7" />
-          <button onClick={() => setPalette(true)} aria-label="Rechercher" className="ml-auto rounded-md p-1.5 hover:bg-sunken"><Search className="size-5" /></button>
+          <button onClick={openSearch} aria-label="Rechercher" className="ml-auto rounded-md p-1.5 hover:bg-sunken"><Search className="size-5" /></button>
         </header>
         {/* relative : les éléments en position absolue (cases « sr-only » des quiz, etc.) restent contenus et rognés par cette zone au lieu d'agrandir la page et d'ajouter une 2e barre de défilement */}
         <main id="main" key={loc.pathname} className={`relative min-h-0 min-w-0 flex-1 ${fullChat ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}>

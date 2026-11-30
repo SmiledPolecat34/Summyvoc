@@ -1,3 +1,4 @@
+import { DocumentSkeleton } from '../../components/LoadingSkeletons';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { Check, RotateCcw, X } from 'lucide-react';
 import { api } from '../../services/api';
 import type { QuizQ, QuizResult } from '../../services/types';
 import { errMsg, fmtDate, fmtPos, useToast } from '../../hooks/core';
-import { Button, Input, PageHeader, Skeleton } from '../../components/ui';
+import { Button, Input, PageHeader } from '../../components/ui';
 
 interface QuizData { quiz: { id: string; title: string; recordingIds: string[]; params?: { sourceKind?: string }; questions: QuizQ[] }; attempts: { id: string; score: number; total: number; createdAt: string }[] }
 interface AttemptRes { attempt: { score: number; total: number }; results: QuizResult[]; weakTopics: { topic: string; misses: number }[] }
@@ -31,7 +32,7 @@ export default function QuizPlayer() {
     onError: (e) => toast(errMsg(e), 'error'),
   });
 
-  if (q.isLoading) return <Skeleton className="h-64 w-full" />;
+  if (q.isLoading) return <DocumentSkeleton form />;
   if (!q.data) return <p role="alert" className="text-danger">{errMsg(q.error)}</p>;
   const { quiz, attempts } = q.data;
   const questions = only ? quiz.questions.filter((x) => only.includes(x.id)) : quiz.questions;

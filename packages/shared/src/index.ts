@@ -182,6 +182,11 @@ export const chatSendSchema = z.object({
   message: z.string().min(1).max(4000),
 });
 
+export const chatUpdateSchema = z.object({
+  title: z.string().trim().min(1).max(120).optional(),
+  recordingIds: z.array(z.string().min(1)).min(1).max(CHAT_MAX_SOURCES).optional(),
+}).strict().refine((v) => v.title !== undefined || v.recordingIds !== undefined, 'Aucune modification fournie');
+
 export const folderSchema = z.object({
   name: z.string().min(1).max(80),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#64748b'),

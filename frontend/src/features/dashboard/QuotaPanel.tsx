@@ -1,8 +1,9 @@
+import { QuotaSkeleton } from '../../components/LoadingSkeletons';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../services/api';
 import type { QuotaModel, QuotaOverview, QuotaReported } from '../../services/types';
 import { fmtHour, fmtIn } from '../../hooks/core';
-import { Badge, Skeleton } from '../../components/ui';
+import { Badge } from '../../components/ui';
 
 const unit = (key: string, n: number) => {
   if (!key.startsWith('audio')) return n.toLocaleString('fr-FR');
@@ -83,7 +84,7 @@ function ModelRow({ m, margin }: { m: QuotaModel; margin: number }) {
 /** Shared AI quotas: estimated (from our usage log) vs measured (reported by the provider), plus the queue state. */
 export function QuotaPanel() {
   const q = useQuery({ queryKey: ['ai-quotas'], queryFn: () => api<QuotaOverview>('/ai/quotas'), refetchInterval: 15_000 });
-  if (q.isLoading || !q.data) return <Skeleton className="h-40 w-full" />;
+  if (q.isLoading || !q.data) return <QuotaSkeleton />;
   const d = q.data;
   const tr = d.models.filter((m) => m.kind === 'transcription');
   const llm = d.models.filter((m) => m.kind === 'llm');

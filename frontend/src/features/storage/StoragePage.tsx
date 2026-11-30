@@ -1,10 +1,11 @@
+import { StorageSkeleton } from '../../components/LoadingSkeletons';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { CheckSquare, Download, HardDrive, Square, Trash2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { errMsg, fmtDate, fmtDuration, useToast } from '../../hooks/core';
-import { Badge, Button, EmptyState, PageHeader, Select, Skeleton } from '../../components/ui';
+import { Badge, Button, EmptyState, PageHeader, Select } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
 import { fmtBytes, type CloudSummary, type StorageSummary } from './storage';
 
@@ -93,7 +94,7 @@ export default function StoragePage() {
   return (
     <>
       <PageHeader title="Stockage" sub="Espace utilisé par vos transcriptions, documents et révisions. Votre audio est conservé 7 jours au plus après la transcription (section Stockage cloud), puis supprimé automatiquement." />
-      {q.isLoading || !d ? <Skeleton className="h-40 w-full" /> : (
+      {q.isLoading || !d ? <StorageSkeleton /> : (
         <>
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Utilisation du stockage">
             <div className="flex flex-wrap items-end justify-between gap-3">

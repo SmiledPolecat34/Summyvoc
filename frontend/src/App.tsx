@@ -2,7 +2,8 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './hooks/core';
 import { AppLayout } from './layouts/AppLayout';
-import { Skeleton } from './components/ui';
+import { PageSkeleton } from './components/LoadingSkeletons';
+import { PageErrorBoundary } from './components/PageErrorBoundary';
 import { hasConsented } from './features/legal/consent';
 
 const Login = lazy(() => import('./features/auth/Login'));
@@ -25,9 +26,10 @@ const JobsPage = lazy(() => import('./features/jobs/JobsPage'));
 const LegalPage = lazy(() => import('./features/legal/LegalPage'));
 const ConsentPage = lazy(() => import('./features/legal/ConsentPage'));
 
-const Fallback = () => (
-  <div className="space-y-3 p-8"><Skeleton className="h-6 w-48" /><Skeleton className="h-32 w-full" /><Skeleton className="h-32 w-full" /></div>
-);
+function Fallback() {
+  const { pathname } = useLocation();
+  return <PageSkeleton path={pathname} />;
+}
 
 function Protected() {
   const { me, loading } = useAuth();
@@ -43,7 +45,7 @@ function Protected() {
     if (!hasConsented(me.user.preferences)) return loc.pathname === '/consent' ? <Suspense fallback={<Fallback />}><Outlet /></Suspense> : <Navigate to="/consent" replace />;
     if (loc.pathname === '/consent') return <Navigate to="/" replace />;
   }
-  return <AppLayout><Suspense fallback={<Fallback />}><Outlet /></Suspense></AppLayout>;
+  return <AppLayout><PageErrorBoundary key={loc.pathname}><Suspense fallback={<Fallback />}><Outlet /></Suspense></PageErrorBoundary></AppLayout>;
 }
 
 function AdminOnly() {

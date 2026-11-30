@@ -1,3 +1,4 @@
+import { CardsSkeleton } from '../../components/LoadingSkeletons';
 import { NotionImportPanel } from './NotionImportPanel';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -5,7 +6,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ExternalLink, Plug } from 'lucide-react';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useToast } from '../../hooks/core';
-import { Badge, Button, Input, PageHeader, Select, Skeleton } from '../../components/ui';
+import { Badge, Button, Input, PageHeader, Select } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
 
 interface Integ { provider: string; workspaceName: string | null; status: string; config: { destinationId?: string; destinationType?: 'page' | 'database'; destinationTitle?: string; autoExport?: boolean } }
@@ -48,7 +49,7 @@ export default function IntegrationsPage() {
   return (
     <>
       <PageHeader title="Intégrations" sub="Chaque utilisateur connecte son propre compte. Les jetons sont chiffrés côté serveur." />
-      {q.isLoading ? <Skeleton className="h-40 w-full" /> : (
+      {q.isLoading ? <CardsSkeleton /> : (
         <div className="space-y-10">
           <section>
             <div className="mb-3 flex items-center gap-2"><h2 className="font-semibold">Notion</h2>{notion ? <Badge tone="ok">Connecté{notion.workspaceName ? ` · ${notion.workspaceName}` : ''}</Badge> : <Badge>Non connecté</Badge>}</div>

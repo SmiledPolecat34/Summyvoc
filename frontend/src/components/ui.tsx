@@ -145,13 +145,13 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
   }, [open]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cx('w-full rounded-xl border border-line bg-surface shadow-lg', wide ? 'max-w-2xl' : 'max-w-md')}>
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
+    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4 sm:pt-[8dvh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={cx('flex max-h-[calc(100dvh-1rem)] w-full min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-lg sm:max-h-[84dvh]', wide ? 'max-w-2xl' : 'max-w-md')}>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
           <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} aria-label="Fermer" className="rounded-md p-1 text-muted hover:bg-sunken"><X className="size-4" /></button>
+          <button onClick={onClose} aria-label="Fermer" className="shrink-0 rounded-md p-1 text-muted hover:bg-sunken"><X className="size-4" /></button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-5">{children}</div>
       </div>
     </div>
   );

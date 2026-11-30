@@ -80,6 +80,21 @@ function TourRun({ onClose, setNavOpen }: { onClose: () => void; setNavOpen: (v:
   const [i, setI] = useState(0);
   const step = steps[Math.min(i, steps.length - 1)]!;
   const card = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight, cardHeight: 320 });
+  useEffect(() => {
+    const measure = () => setView((v) => {
+      const width = window.innerWidth;
+      const height = window.visualViewport?.height ?? window.innerHeight;
+      const cardHeight = card.current?.getBoundingClientRect().height ?? v.cardHeight;
+      return width === v.width && height === v.height && cardHeight === v.cardHeight ? v : { width, height, cardHeight };
+    });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (card.current) observer?.observe(card.current);
+    window.addEventListener('resize', measure);
+    window.visualViewport?.addEventListener('resize', measure);
+    measure();
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); window.visualViewport?.removeEventListener('resize', measure); };
+  }, []);
   const rect = useTargetRect(step.target, true);
   const entryPath = useRef(pathname);
   useEffect(() => { entryPath.current = pathname; // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,16 +138,19 @@ function TourRun({ onClose, setNavOpen }: { onClose: () => void; setNavOpen: (v:
   };
 
   // Card placement: next to the highlighted element when there is room, otherwise centered.
-  const W = 360;
+  const W = Math.min(360, view.width - 24);
   const pad = 8;
-  let style: React.CSSProperties = { left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: W };
-  if (rect) {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const below = rect.bottom + 16 + 240 < vh;
+  let style: React.CSSProperties = { left: (view.width - W) / 2, top: Math.max(12, (view.height - view.cardHeight) / 2), width: W, maxHeight: view.height - 24 };
+  if (view.width < 640) {
+    style = { left: 12, bottom: 12, width: view.width - 24, maxHeight: view.height - 24 };
+  } else if (rect) {
+    const vw = view.width;
+    const vh = view.height;
+    const below = rect.bottom + 16 + view.cardHeight < vh - 12;
     const right = rect.right + 16 + W < vw;
     const left = Math.max(12, Math.min(vw - W - 12, rect.left));
-    style = right && rect.width < vw / 2 ? { left: rect.right + 16, top: Math.max(12, Math.min(vh - 260, rect.top)), width: W } : below ? { left, top: rect.bottom + 16, width: W } : { left, top: Math.max(12, rect.top - 16 - 230), width: W };
+    const top = right && rect.width < vw / 2 ? rect.top : below ? rect.bottom + 16 : rect.top - 16 - view.cardHeight;
+    style = { left: right && rect.width < vw / 2 ? rect.right + 16 : left, top: Math.max(12, Math.min(vh - view.cardHeight - 12, top)), width: W, maxHeight: vh - 24 };
   }
 
   return (
@@ -140,15 +158,14 @@ function TourRun({ onClose, setNavOpen }: { onClose: () => void; setNavOpen: (v:
       {rect ? (
         <div className="pointer-events-none fixed rounded-lg ring-2 ring-accent transition-all duration-200" style={{ left: rect.left - pad, top: rect.top - pad, width: rect.width + pad * 2, height: rect.height + pad * 2, boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)' }} />
       ) : <div className="pointer-events-none fixed inset-0 bg-black/55" />}
-      <div ref={card} tabIndex={-1} role="dialog" aria-modal="false" aria-label="Tutoriel" style={style} className="pointer-events-auto fixed max-w-[calc(100vw-24px)] rounded-2xl border border-line bg-surface p-5 shadow-lg outline-none">
+      <div ref={card} tabIndex={-1} role="dialog" aria-modal="false" aria-label="Tutoriel" style={style} className="pointer-events-auto fixed flex max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-line bg-surface p-4 shadow-lg outline-none sm:p-5">
         <p className="text-xs text-muted">Étape {Math.min(i + 1, steps.length)} sur {steps.length}</p>
         <h2 className="mt-1 text-base font-semibold tracking-tight">{step.title}</h2>
-        <div className="mt-2 space-y-2 text-sm leading-relaxed text-muted">{step.body.map((b) => <p key={b}>{b}</p>)}</div>
+        <div className="mt-2 min-h-0 space-y-2 overflow-y-auto overscroll-contain text-sm leading-relaxed text-muted">{step.body.map((b) => <p key={b}>{b}</p>)}</div>
         {step.action && <p className="mt-3 rounded-lg bg-accent-soft px-3 py-2 text-sm font-medium text-accent">{step.action}</p>}
-        <div className="mt-4 flex gap-1" aria-hidden>{steps.map((_, k) => <span key={k} className={`h-1 flex-1 rounded-full ${k <= i ? 'bg-accent' : 'bg-sunken'}`} />)}</div>
-        <div className="mt-4 flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>Passer le tutoriel</Button>
-          <span className="flex-1" />
+        <div className="mt-4 flex shrink-0 gap-1" aria-hidden>{steps.map((_, k) => <span key={k} className={`h-1 min-w-0 flex-1 rounded-full ${k <= i ? 'bg-accent' : 'bg-sunken'}`} />)}</div>
+        <div className="mt-4 flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <Button variant="ghost" size="sm" className="order-2 w-full sm:order-none sm:mr-auto sm:w-auto" onClick={onClose}>Passer le tutoriel</Button>
           {i > 0 && <Button size="sm" onClick={() => setI(i - 1)}>Précédent</Button>}
           <Button size="sm" variant="primary" onClick={next}>{last ? 'Terminer' : 'Suivant'}</Button>
         </div>
