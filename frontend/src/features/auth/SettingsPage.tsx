@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { isPredictablePassword } from '@summyvoc/shared';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useTheme, useToast } from '../../hooks/core';
 import { Check, X } from 'lucide-react';
@@ -21,6 +22,11 @@ export default function SettingsPage() {
     onSuccess: async () => { toast('Mot de passe modifié', 'ok'); setCurrent(''); setNext(''); setAgain(''); await refresh(); },
     onError: (e) => toast(errMsg(e), 'error'),
   });
+  const logoutAll = useMutation({
+    mutationFn: () => api('/auth/logout-all', { method: 'POST', body: {} }),
+    onSuccess: async () => { await refresh(); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
   const erase = useMutation({
     mutationFn: () => (danger === 'purge' ? api('/auth/me/purge-data', { body: { password: confirmPw } }) : api('/auth/me', { method: 'DELETE', body: { password: confirmPw } })),
     onSuccess: async () => { setDanger(null); setConfirmPw(''); if (danger === 'delete') await logout().catch(() => undefined); else toast('Toutes vos données ont été supprimées', 'ok'); },
@@ -31,6 +37,7 @@ export default function SettingsPage() {
     { ok: /[A-Z]/.test(next), label: 'Une majuscule' },
     { ok: /[a-z]/.test(next), label: 'Une minuscule' },
     { ok: /\d/.test(next), label: 'Un chiffre' },
+    { ok: next.length > 0 && !isPredictablePassword(next), label: 'Pas de suite évidente (qwerty, 123456, password…)' },
     { ok: next.length > 0 && next !== current, label: 'Différent du mot de passe actuel' },
     { ok: next.length > 0 && next === again, label: 'Les deux saisies sont identiques' },
   ];
@@ -61,6 +68,10 @@ export default function SettingsPage() {
           </ul>
           <Button type="submit" variant="primary" loading={change.isPending} disabled={!valid}>Modifier</Button>
         </form>
+        <div className="mt-5 border-t border-line pt-4">
+          <p className="mb-2 text-sm text-muted">Un appareil perdu ou une session oubliée ? Fermez toutes vos sessions : vous devrez vous reconnecter partout, y compris ici.</p>
+          <Button size="sm" loading={logoutAll.isPending} onClick={() => window.confirm('Vous déconnecter de tous vos appareils ?') && logoutAll.mutate()}>Se déconnecter partout</Button>
+        </div>
       </section>
 
       <section className="mb-10">

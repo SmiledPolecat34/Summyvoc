@@ -21,7 +21,7 @@ function media(kind: 'wav' | 'mp4'): string {
 async function submitLogin(page: Page, email: string, password: string) {
   await page.goto('/login');
   await page.getByLabel('Adresse e-mail').fill(email);
-  await page.getByLabel('Mot de passe').fill(password);
+  await page.getByLabel('Mot de passe', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Se connecter' }).click();
 }
 /** Accepts the consent screen if shown, then dismisses the first-visit tutorial if it opens. */
@@ -60,7 +60,7 @@ test('2. import WAV → transcription → compte rendu → modification → rech
   await login(page, E2E.adminEmail, E2E.adminPassword);
   await page.goto('/import');
   await page.locator('input[type=file]').setInputFiles(media('wav'));
-  await expect(page.getByText('Transcription lancée en arrière-plan')).toBeVisible();
+  await expect(page.getByText('Traitement lancé en arrière-plan')).toBeVisible();
   await page.getByRole('link', { name: 'Suivre l’avancement' }).click();
   await expect(page.getByText('Terminé').first()).toBeVisible();
   recordingUrl = new URL(page.url()).pathname;
@@ -151,8 +151,9 @@ test('5. administration : création d’un compte, changement de mot de passe fo
   const bob = await ctx.newPage();
   await login(bob, BOB.email, BOB.temp);
   await expect(bob).toHaveURL(/\/settings$/); // forced password change
-  await bob.getByLabel('Mot de passe actuel').fill(BOB.temp);
-  await bob.getByLabel('Nouveau mot de passe').fill(BOB.final);
+  await bob.getByLabel('Mot de passe actuel', { exact: true }).fill(BOB.temp);
+  await bob.getByLabel('Nouveau mot de passe', { exact: true }).fill(BOB.final);
+  await bob.getByLabel('Retapez le nouveau mot de passe', { exact: true }).fill(BOB.final);
   await bob.getByRole('button', { name: 'Modifier', exact: true }).click();
   await expect(bob.getByText('Mot de passe modifié')).toBeVisible();
   await expect(bob).toHaveURL(/\/consent$/); // next gate: terms / privacy / recording duties

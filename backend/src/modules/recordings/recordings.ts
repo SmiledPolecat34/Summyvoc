@@ -55,7 +55,7 @@ recordingsRouter.get(
       ...(q.favorite ? { favorite: true } : {}),
       status: (q.status ?? { not: 'DRAFT' }) as never, // DRAFT = import par morceaux en cours : masqué tant qu'il n'est pas terminé
       ...(q.hasDoc ? { documents: { some: { type: q.hasDoc } } } : {}),
-      ...(q.search ? { searchText: { contains: normalizeForSearch(q.search) } } : {}),
+      ...(q.search ? { searchText: { contains: normalizeForSearch(q.search).replace(/[\\%_]/g, '\\$&') } } : {}), // « % » et « _ » sont cherchés littéralement (pas comme jokers SQL)
     };
     const [items, total] = await Promise.all([
       prisma.recording.findMany({

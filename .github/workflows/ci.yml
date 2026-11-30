@@ -1,48 +1,212 @@
 name: CI
+
 on:
   push:
-    branches: [main, 'feat/**']
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# Une seule exécution à la fois par branche ; un nouveau push annule l'ancienne (sauf sur main : on ne coupe jamais un déploiement).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
 
 jobs:
   check:
+    name: Lint, types, build, tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
       - run: npm ci
       - run: npx prisma generate --schema backend/prisma/schema.prisma
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run build
-      # Backend tests start an embedded PostgreSQL, apply every migration, and use real ffmpeg.
-      - run: npm test
+      - name: Lint
+        run: npm run lint
+      - name: Types
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      # Les tests backend démarrent une base PostgreSQL embarquée, appliquent TOUTES les migrations et utilisent un vrai ffmpeg.
+      - name: Tests backend (API, sécurité, pipeline) avec couverture
+        run: npm run test:coverage -w backend
+      - name: Tests frontend (composants, helpers, envoi par morceaux) avec couverture
+        run: npm run test:coverage -w frontend
+      - name: Résumé de couverture
+        if: always()
+        run: |
+          {
+            echo '## Couverture des tests'
+            for pkg in backend frontend; do
+              f="$pkg/coverage/coverage-summary.json"
+              if [ -f "$f" ]; then
+                node -e "const t=require('./$f').total; const p=(k)=>t[k].pct.toFixed(1)+' %'; console.log('- **$pkg** : lignes '+p('lines')+' · branches '+p('branches')+' · fonctions '+p('functions')+' · instructions '+p('statements'))"
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: |
+            backend/coverage
+            frontend/coverage
+          if-no-files-found: ignore
+          retention-days: 14
 
   e2e:
+    name: Tests de bout en bout (navigateur)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     needs: check
+    env:
+      CI: 'true'
+      E2E_CHANNEL: chromium
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
       - run: npm ci
       - run: npx prisma generate --schema backend/prisma/schema.prisma
       - run: npm run build -w frontend
-      - run: npx playwright install --with-deps chromium
+      - name: Version de Playwright
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache des navigateurs
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Installer Chromium (avec dépendances système)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Installer les dépendances système seules (navigateur en cache)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - run: npx playwright test
-        env:
-          E2E_CHANNEL: chromium
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: playwright-traces, path: test-results }
+        with:
+          name: playwright-traces
+          path: test-results
+          retention-days: 14
 
   docker:
+    name: Image Docker (build + démarrage réel)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     needs: check
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: summyvoc
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t summyvoc:ci .
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: summyvoc:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Outils présents et exécution sans droits root
+        run: |
+          docker run --rm --entrypoint node summyvoc:ci -e "console.log('node', process.version)"
+          docker run --rm --entrypoint ffmpeg summyvoc:ci -version | head -1
+          test "$(docker run --rm --entrypoint id summyvoc:ci -u)" != "0"
+      - name: Démarrer l'image (migrations + serveur) et vérifier /health
+        run: |
+          docker run -d --name app --network host \
+            -e NODE_ENV=production -e PORT=3000 -e APP_URL=http://localhost:3000 \
+            -e DATABASE_URL=postgresql://postgres:postgres@localhost:5432/summyvoc \
+            -e DIRECT_URL=postgresql://postgres:postgres@localhost:5432/summyvoc \
+            -e SESSION_SECRET=ci-session-secret-ci-session-secret-1234 \
+            -e ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            -e ADMIN_EMAIL=ci-admin@example.test -e ADMIN_PASSWORD='Ci-Admin-Passw0rd!' \
+            summyvoc:ci
+          for i in $(seq 1 45); do
+            if curl -fsS http://localhost:3000/health; then echo; break; fi
+            if [ "$i" = 45 ]; then echo '::error::Le serveur ne répond pas'; exit 1; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:3000/ | grep -q 'id="root"'
+          curl -fsSI http://localhost:3000/ | grep -i 'content-security-policy'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/recordings)" = "401"
+      - name: Journaux du conteneur
+        if: failure()
+        run: docker logs app || true
+
+  audit:
+    name: Audit des dépendances
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # Bloquant : vulnérabilité CRITIQUE dans une dépendance de production.
+      - name: Audit (bloque sur critique)
+        run: npm audit --omit=dev --audit-level=critical
+      # Informatif : le reste est listé sans bloquer (Dependabot ouvre les mises à jour chaque semaine).
+      - name: Rapport complet
+        continue-on-error: true
+        run: npm audit --omit=dev
+
+  deploy:
+    name: Déploiement (Render)
+    # Mode « hook » : activé seulement si la variable de dépôt RENDER_DEPLOY_VIA_HOOK vaut 'true'.
+    # Sinon, laissez Render sur « Auto-Deploy : After CI checks pass » (voir docs/deploiement.md).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RENDER_DEPLOY_VIA_HOOK == 'true'
+    needs: [check, e2e, docker, audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Déclencher le déploiement
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then echo '::error::Secret RENDER_DEPLOY_HOOK manquant'; exit 1; fi
+          curl -fsS -X POST "$HOOK" >/dev/null
+          echo "Déploiement demandé pour ${GITHUB_SHA::7}"
+      - name: Attendre que la NOUVELLE version réponde (/health expose le commit déployé)
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$APP_URL" ]; then echo 'Variable APP_URL absente : vérification ignorée'; exit 0; fi
+          want="${GITHUB_SHA::7}"
+          for i in $(seq 1 60); do
+            got="$(curl -fsS "$APP_URL/health" 2>/dev/null | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).commit||'')}catch{console.log('')}})")"
+            echo "tentative $i : version en ligne = '${got:-?}' (attendue $want)"
+            if [ "$got" = "$want" ]; then echo 'Déploiement en ligne et sain'; exit 0; fi
+            sleep 10
+          done
+          echo '::error::La nouvelle version n’est pas en ligne après 10 minutes'; exit 1

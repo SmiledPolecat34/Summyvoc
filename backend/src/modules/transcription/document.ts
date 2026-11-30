@@ -18,7 +18,7 @@ export interface DocPassage { page: number; text: string }
 /** Remet le texte brut d'une page au propre : césures, retours à la ligne parasites, espaces. */
 export function normalizePageText(raw: string): string {
   return raw
-    .replace(/\u0000/g, '')
+    .replaceAll('\u0000', '')
     .replace(/\r\n?/g, '\n')
     .replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2') // mot coupé en fin de ligne
     .replace(/[ \t\f\v]+/g, ' ')
@@ -34,7 +34,7 @@ export function chunkText(text: string, max = CHUNK_CHARS): string[] {
   let cur = '';
   const push = () => { if (cur.trim()) out.push(cur.trim()); cur = ''; };
   for (const para of paragraphs) {
-    const sentences = para.split(/(?<=[.!?…:;])\s+(?=[\p{Lu}\p{N}«"“(\[])/u);
+    const sentences = para.split(/(?<=[.!?…:;])\s+(?=[\p{Lu}\p{N}«"“([])/u);
     for (let s of sentences) {
       while (s.length > max * 1.5) { // phrase interminable (tableau, liste sans ponctuation) : coupe aux espaces
         const cut = s.lastIndexOf(' ', max);

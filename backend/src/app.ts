@@ -10,7 +10,8 @@ import { pinoHttp } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
 import { ZodError } from 'zod';
 import { env, isProd, isTest } from './config/env.js';
-import { HttpError, logger, prisma } from './shared/core.js';
+import { HttpError, logger, prisma, sanitizeValue } from './shared/core.js';
+import { extraSecurityHeaders, noStoreApi } from './shared/security.js';
 import { QuotaDeferred } from './modules/ai/limiter.js';
 import { aiRouter } from './modules/ai/routes.js';
 import { jobsRouter } from './modules/jobs/routes.js';
@@ -37,7 +38,8 @@ export function createApp() {
   app.get('/health', async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      res.json({ status: 'ok' });
+      const commit = process.env.RENDER_GIT_COMMIT?.slice(0, 7); // exposé pour que le CD vérifie que la NOUVELLE version est en ligne
+      res.json({ status: 'ok', ...(commit ? { commit } : {}) });
     } catch {
       res.status(503).json({ status: 'degraded' });
     }
@@ -46,6 +48,8 @@ export function createApp() {
   // gzip/brotli-less deflate for JSON and the compiled frontend (SSE chat streams opt out via Cache-Control: no-transform).
   app.use(compression({ threshold: 1024 }));
   app.use(cookieParser());
+  app.use(extraSecurityHeaders);
+  app.use('/api', noStoreApi);
   app.use('/api', loadUser);
   // Swagger UI needs inline scripts: relaxed CSP on this path only, behind authentication.
   app.use('/api/docs', requireAuth, helmet({ contentSecurityPolicy: false }), swaggerUi.serve, swaggerUi.setup(openApiSpec));
@@ -65,6 +69,7 @@ export function createApp() {
           frameAncestors: ["'none'"],
           baseUri: ["'self'"],
           formAction: ["'self'"],
+          ...(isProd ? { upgradeInsecureRequests: [] } : {}),
         },
       },
       hsts: isProd ? undefined : false,
@@ -74,6 +79,15 @@ export function createApp() {
 
   app.use('/api', rateLimit({ windowMs: 60_000, limit: isTest ? 100000 : 600, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: { code: 'RATE_LIMITED', message: 'Trop de requêtes' } } }));
   app.use('/api', express.json({ limit: '1mb' }));
+  // Nettoie tout corps JSON (NUL, clés de pollution de prototype, imbrication excessive) avant qu'une route le lise.
+  app.use('/api', (req, _res, next) => {
+    try {
+      if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) req.body = sanitizeValue(req.body);
+      next();
+    } catch (e) {
+      next(e);
+    }
+  });
   app.use('/api', csrfGuard);
 
   app.use('/api/auth', authRouter);

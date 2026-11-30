@@ -9,6 +9,7 @@ export default defineConfig({
   test: {
     globalSetup: ['./tests/global-setup.ts'],
     include: ['tests/**/*.test.ts'],
+    coverage: { provider: 'v8', include: ['src/**/*.ts'], exclude: ['src/server.ts', 'src/openapi.ts'], reporter: ['text-summary', 'json-summary', 'lcov'], reportsDirectory: './coverage' },
     fileParallelism: false, // all files share one database
     testTimeout: 60_000,
     hookTimeout: 120_000,
@@ -25,6 +26,9 @@ export default defineConfig({
       NOTION_CLIENT_SECRET: 'test-secret',
       APP_URL: 'http://localhost:5173',
       MAX_UPLOAD_SIZE_MB: '20',
+      RATE_LOGIN_IP: '100000',
+      RATE_LOGIN_EMAIL: '100000',
+      RATE_SENSITIVE: '100000',
       AUDIO_SEGMENT_SECONDS: '240',
       GROQ_TRANSCRIPTION_FALLBACKS: 'whisper-large-v3',
       MAX_CONCURRENT_JOBS: '2',
