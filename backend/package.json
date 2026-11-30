@@ -17,6 +17,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1181.0",
     "@aws-sdk/lib-storage": "^3.1181.0",
+    "@aws-sdk/s3-request-presigner": "^3.1181.0",
     "@prisma/client": "^6.19.0",
     "@summyvoc/shared": "*",
     "@types/compression": "^1.8.1",

@@ -53,6 +53,54 @@ describe('page Dossiers', () => {
     expect(rows[3]!.querySelector('a')).toHaveAttribute('href', '/recordings?folderId=c');
   });
 
+  it('plie et déplie les dossiers et sous-dossiers, avec « Tout plier / Tout déplier » ; l’état est gardé sur l’appareil', async () => {
+    localStorage.clear();
+    mockApi({ 'GET /auth/me': USER, 'GET /folders': { folders: FOLDERS } });
+    const { unmount } = renderPage(<FoldersPage />);
+    const list = await screen.findByRole('list', { name: 'Arborescence des dossiers' });
+    const names = () => within(list).getAllByRole('listitem').map((r) => r.querySelector('a')!.textContent);
+    const all = ['Archives', 'Cours', 'Droit', 'Pénal', 'Orphelin'];
+    expect(names()).toEqual(all);
+    expect(screen.queryByRole('button', { name: /Plier Archives|Plier Orphelin/ })).toBeNull(); // pas de flèche sans sous-dossier
+
+    await userEvent.click(screen.getByRole('button', { name: 'Plier Cours' }));
+    expect(names()).toEqual(['Archives', 'Cours', 'Orphelin']); // Droit ET Pénal masqués (tous les niveaux dessous)
+    expect(list).toHaveTextContent('1 sous-dossier masqué');
+    expect(screen.getByRole('button', { name: 'Déplier Cours' })).toHaveAttribute('aria-expanded', 'false');
+    expect(JSON.parse(localStorage.getItem('sv_folders_collapsed')!)).toEqual(['a']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Déplier Cours' }));
+    expect(names()).toEqual(all);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Plier Droit' })); // seulement le sous-dossier
+    expect(names()).toEqual(['Archives', 'Cours', 'Droit', 'Orphelin']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tout plier' }));
+    expect(names()).toEqual(['Archives', 'Cours', 'Orphelin']);
+    unmount();
+
+    // Au retour sur la page, l'arborescence est restée pliée.
+    renderPage(<FoldersPage />);
+    const again = await screen.findByRole('list', { name: 'Arborescence des dossiers' });
+    expect(within(again).getAllByRole('listitem').map((r) => r.querySelector('a')!.textContent)).toEqual(['Archives', 'Cours', 'Orphelin']);
+    await userEvent.click(screen.getByRole('button', { name: 'Tout déplier' }));
+    expect(within(again).getAllByRole('listitem').map((r) => r.querySelector('a')!.textContent)).toEqual(all);
+    localStorage.clear();
+  });
+
+  it('créer un sous-dossier dans un dossier plié le déplie pour qu’on le voie', async () => {
+    localStorage.clear();
+    localStorage.setItem('sv_folders_collapsed', JSON.stringify(['a']));
+    const calls = mockApi({ 'GET /auth/me': USER, 'GET /folders': { folders: FOLDERS }, 'POST /folders': { folder: F('n', 'Civil', 'a') } });
+    renderPage(<FoldersPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Créer un sous-dossier dans Cours' }));
+    await userEvent.type(screen.getByLabelText('Nouveau dossier'), 'Civil');
+    await userEvent.click(screen.getByRole('button', { name: 'Créer le sous-dossier' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/folders')).toBe(true));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Plier Cours' })).toBeInTheDocument());
+    localStorage.clear();
+  });
+
   it('crée un dossier DANS un dossier : le bouton « sous-dossier » préremplit le parent', async () => {
     const calls = mockApi({ 'GET /auth/me': USER, 'GET /folders': { folders: FOLDERS }, 'POST /folders': { folder: F('n', 'Civil', 'b') } });
     renderPage(<FoldersPage />);

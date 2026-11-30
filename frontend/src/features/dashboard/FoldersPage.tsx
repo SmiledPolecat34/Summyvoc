@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { FolderClosed, FolderPlus, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, FolderClosed, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import { api } from '../../services/api';
 import type { Folder } from '../../services/types';
 import { errMsg, useToast } from '../../hooks/core';
@@ -19,6 +19,11 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (c: string)
   );
 }
 
+const COLLAPSED_KEY = 'sv_folders_collapsed';
+const loadCollapsed = (): Set<string> => {
+  try { return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]') as string[]); } catch { return new Set(); }
+};
+
 export default function FoldersPage() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -35,9 +40,38 @@ export default function FoldersPage() {
   const total = useMemo(() => new Map(flat.map((f) => [f.id, descendantIds(folders, f.id).reduce((a, id) => a + (folders.find((x) => x.id === id)?._count?.recordings ?? 0), 0)])), [flat, folders]);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['folders'] }); void qc.invalidateQueries({ queryKey: ['recordings'] }); };
 
+  // Plier / déplier : l'état est gardé sur l'appareil. Les dossiers sont affichés dans l'ordre de l'arbre : un dossier plié masque tout ce qui est plus profond jusqu'au suivant de même niveau.
+  const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
+  const updateCollapsed = (next: Set<string>) => {
+    setCollapsed(next);
+    try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next])); } catch { /* stockage indisponible : l'état reste valable pour la session */ }
+  };
+  const childCount = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const f of folders) if (f.parentId) m.set(f.parentId, (m.get(f.parentId) ?? 0) + 1);
+    return m;
+  }, [folders]);
+  const visible = useMemo(() => {
+    const out: typeof flat = [];
+    let hideBelow: number | null = null;
+    for (const f of flat) {
+      if (hideBelow !== null && f.depth > hideBelow) continue;
+      hideBelow = null;
+      out.push(f);
+      if (collapsed.has(f.id) && childCount.has(f.id)) hideBelow = f.depth;
+    }
+    return out;
+  }, [flat, collapsed, childCount]);
+  const toggle = (id: string) => { const n = new Set(collapsed); if (n.has(id)) n.delete(id); else n.add(id); updateCollapsed(n); };
+  const parentsIds = useMemo(() => flat.filter((f) => childCount.has(f.id)).map((f) => f.id), [flat, childCount]);
+  const allCollapsed = parentsIds.length > 0 && parentsIds.every((id) => collapsed.has(id));
+
   const create = useMutation({
     mutationFn: () => api('/folders', { body: { name: name.trim(), color, parentId: parentId || null } }),
-    onSuccess: () => { setName(''); refresh(); toast(parentId ? 'Sous-dossier créé' : 'Dossier créé', 'ok'); },
+    onSuccess: () => {
+      if (parentId && collapsed.has(parentId)) { const n = new Set(collapsed); n.delete(parentId); updateCollapsed(n); } // le nouveau sous-dossier doit être visible
+      setName(''); refresh(); toast(parentId ? 'Sous-dossier créé' : 'Dossier créé', 'ok');
+    },
     onError: (e) => toast(errMsg(e), 'error'),
   });
   const save = useMutation({
@@ -90,14 +124,26 @@ export default function FoldersPage() {
       {q.isLoading ? <Skeleton className="h-24 w-full" /> : flat.length === 0 ? (
         <EmptyState icon={<FolderClosed />} title="Aucun dossier">Créez votre premier dossier pour organiser vos transcriptions.</EmptyState>
       ) : (
+        <>
+        {parentsIds.length > 0 && (
+          <div className="mb-2 flex justify-end">
+            <Button size="sm" variant="ghost" onClick={() => updateCollapsed(allCollapsed ? new Set() : new Set(parentsIds))}>{allCollapsed ? 'Tout déplier' : 'Tout plier'}</Button>
+          </div>
+        )}
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface" aria-label="Arborescence des dossiers">
-          {flat.map((f) => (
+          {visible.map((f) => (
             <li key={f.id} className="flex items-center gap-3 py-3 pr-4" style={{ paddingLeft: `${1 + f.depth * 1.5}rem` }}>
               {f.depth > 0 && <span className="text-muted" aria-hidden>↳</span>}
+              {childCount.has(f.id) ? (
+                <button type="button" aria-expanded={!collapsed.has(f.id)} aria-label={`${collapsed.has(f.id) ? 'Déplier' : 'Plier'} ${f.name}`} title={collapsed.has(f.id) ? 'Déplier' : 'Plier'} onClick={() => toggle(f.id)} className="-ml-1 shrink-0 rounded-md p-0.5 text-muted hover:bg-sunken hover:text-ink">
+                  {collapsed.has(f.id) ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
+                </button>
+              ) : <span className="-ml-1 size-5 shrink-0" aria-hidden />}
               <span className="size-3 shrink-0 rounded-full" style={{ background: f.color }} aria-hidden />
               <Link to={`/recordings?folderId=${f.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">{f.name}</Link>
               <span className="hidden text-xs text-muted sm:inline">
                 {f._count?.recordings ?? 0} enregistrement(s){(total.get(f.id) ?? 0) !== (f._count?.recordings ?? 0) && <> · {total.get(f.id)} avec sous-dossiers</>}
+                {collapsed.has(f.id) && childCount.has(f.id) && <> · {childCount.get(f.id)} sous-dossier{(childCount.get(f.id) ?? 0) > 1 ? 's' : ''} masqué{(childCount.get(f.id) ?? 0) > 1 ? 's' : ''}</>}
               </span>
               {f.depth + 1 < FOLDER_MAX_DEPTH && (
                 <button aria-label={`Créer un sous-dossier dans ${f.name}`} title="Créer un sous-dossier" onClick={() => { setParentId(f.id); nameRef.current?.focus(); nameRef.current?.scrollIntoView?.({ block: 'center' }); }} className="rounded-md p-1.5 text-muted hover:bg-sunken hover:text-ink"><FolderPlus className="size-4" /></button>
@@ -107,6 +153,7 @@ export default function FoldersPage() {
             </li>
           ))}
         </ul>
+        </>
       )}
 
       <Dialog open={editing !== null} onClose={() => setEditing(null)} title="Modifier le dossier">

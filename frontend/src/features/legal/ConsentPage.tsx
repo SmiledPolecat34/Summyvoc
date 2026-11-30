@@ -32,7 +32,7 @@ export default function ConsentPage() {
       <div className="w-full max-w-lg">
         <div className="mb-8 flex items-center gap-2.5"><span className="grid size-9 place-items-center rounded-xl bg-accent text-accent-ink"><Mic className="size-5" aria-hidden /></span><span className="text-lg font-semibold tracking-tight">Summyvoc</span></div>
         <h1 className="text-xl font-semibold tracking-tight">Avant de commencer</h1>
-        <p className="mt-1 text-sm text-muted">Trois points à valider une fois. Vos textes restent privés : l’administrateur ne peut pas les lire, et l’audio n’est pas conservé.</p>
+        <p className="mt-1 text-sm text-muted">Trois points à valider une fois. Vos textes restent privés : l’administrateur ne peut pas les lire, et l’audio est supprimé automatiquement au bout de 7 jours au plus.</p>
         <div className="mt-6 space-y-3">
           {POINTS.map((p) => (
             <label key={p.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-surface p-3.5 text-sm leading-relaxed">

@@ -13,7 +13,8 @@ import { requireAuth } from '../auth/auth.js';
 import { assertStorage } from '../storage/storage.js';
 import { enqueue, kick, resumeNow } from '../jobs/queue.js';
 import { retryFailedJob } from '../jobs/retry.js';
-import { backupChunk, removeRecordingBlobs, restoreSource } from '../storage/blob.js';
+import { audioDownloadUrl, backupChunk, removeRecordingBlobs, restoreSource } from '../storage/blob.js';
+import { audioInfo, releaseCloud } from '../storage/cloud.js';
 import { probeDuration } from '../transcription/ffmpeg.js';
 import { ensureRecordingDir, recordingDir, removeRecordingDir } from '../transcription/handler.js';
 import { cleanGlossary } from '../transcription/quality.js';
@@ -95,7 +96,32 @@ recordingsRouter.get(
       prisma.externalExport.findMany({ where: { recordingId: rec.id }, select: { provider: true, contentKind: true, url: true, status: true, syncedAt: true } }),
       rec.folderId ? prisma.folder.findUnique({ where: { id: rec.folderId }, select: { id: true, name: true, color: true } }) : null,
     ]);
-    res.json({ recording: rec, documents, jobs, exports: exportsList, folder });
+    // Audio conservé (stockage cloud) : disponible après la transcription, jusqu'à sa suppression automatique ou manuelle.
+    const audio = rec.status === 'COMPLETED' ? await audioInfo(rec.id) : null;
+    res.json({ recording: rec, documents, jobs, exports: exportsList, folder, audio });
+  }),
+);
+
+/** Télécharge l'audio conservé : redirection vers une adresse R2 directe valable 2 minutes (le transfert sortant de R2 est gratuit). */
+recordingsRouter.get(
+  '/:id/audio',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    const url = await audioDownloadUrl(rec.id, rec.title);
+    if (!url) throw notFound('Audio non conservé : supprimé ou expiré');
+    res.redirect(302, url);
+  }),
+);
+
+/** Supprime l'audio conservé, sans toucher à l'enregistrement ni à sa transcription. */
+recordingsRouter.delete(
+  '/:id/audio',
+  h(async (req, res) => {
+    const rec = await ownedRecording(req.user!.id, String(req.params.id));
+    const { released, skipped } = await releaseCloud(req.user!.id, [rec.id]);
+    if (skipped) throw conflict('Traitement en cours : l’audio sera supprimable une fois la transcription terminée');
+    if (!released) throw notFound('Aucun audio conservé pour cet enregistrement');
+    res.status(204).end();
   }),
 );
 

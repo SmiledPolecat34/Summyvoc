@@ -6,7 +6,7 @@ import { normalizeForSearch } from '@summyvoc/shared';
 import { env } from '../../config/env.js';
 import { assertQuota, logger, prisma } from '../../shared/core.js';
 import { PermanentError, registerHandler, type JobContext } from '../jobs/queue.js';
-import { backupSource, blobEnabled, removeRecordingBlobs, restoreSource } from '../storage/blob.js';
+import { backupSource, blobEnabled, finishAudio, removeRecordingBlobs, restoreSource } from '../storage/blob.js';
 import { extractAndSplit, probeDuration } from './ffmpeg.js';
 import { extractPdf, NoTextError, saveDocumentPassages, TooLargeError } from './document.js';
 import { transcribeFile } from './groq.js';
@@ -39,9 +39,11 @@ export async function ensureRecordingDir(recordingId: string) {
   await mkdir(d, { recursive: true });
   return d;
 }
-/** Supprime le dossier temporaire et la copie durable de l'audio (fin de traitement, suppression de l'enregistrement). */
+/** Supprime le dossier temporaire local seul (la copie durable de l'audio est conservée). */
+export const removeLocalDir = (recordingId: string) => rm(recordingDir(recordingId), { recursive: true, force: true });
+/** Supprime le dossier temporaire et la copie durable de l'audio (suppression de l'enregistrement, document sans audio). */
 export const removeRecordingDir = async (recordingId: string) => {
-  await rm(recordingDir(recordingId), { recursive: true, force: true });
+  await removeLocalDir(recordingId);
   await removeRecordingBlobs(recordingId);
 };
 
@@ -84,9 +86,12 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
       throw new PermanentError('Le fichier audio temporaire n’existe plus (redémarrage du serveur). Réimportez le fichier pour relancer la transcription.', 'FILE_LOST');
     }
     logger.info({ recordingId }, 'audio restauré depuis le stockage durable');
-  } else if (blobEnabled()) {
-    // Premier passage : on met l'audio à l'abri avant tout traitement long (une pause quota peut durer des heures).
-    await ctx.progress(1, { step: 'Sauvegarde de l’audio' });
+  }
+  if (blobEnabled()) {
+    // On met l'audio complet à l'abri avant tout traitement long (une pause quota peut durer des heures). Sans effet s'il y est
+    // déjà ; après une restauration depuis les segments d'un direct, cela enregistre le fichier reconstitué.
+    // À la reprise après une pause quota, la barre ne doit pas retomber à 1 % : on n'annonce l'étape qu'au tout premier passage.
+    if (job.progress < 2) await ctx.progress(1, { step: 'Sauvegarde de l’audio' });
     await backupSource(recordingId, payload.sourcePath);
   }
 
@@ -104,7 +109,8 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
 
   // Empreinte de la source (durée + taille) : permet de reconnaître le même fichier réimporté après une perte, et d'en garder les morceaux déjà transcrits.
   const srcBytes = (await stat(payload.sourcePath).catch(() => null))?.size ?? 0;
-  await ctx.progress(2, { step: 'Préparation de l’audio : extraction du son et découpage', totalSec: total, srcBytes });
+  // Reprise : on repart de l'avancement déjà atteint (les morceaux transcrits sont conservés), pas de 2 %.
+  await ctx.progress(Math.max(2, job.progress), { step: 'Préparation de l’audio : extraction du son et découpage', totalSec: total, srcBytes });
   const partsDir = join(recordingDir(recordingId), 'parts');
   let parts;
   try {
@@ -153,7 +159,9 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
     where: { id: recordingId },
     data: { status: 'COMPLETED', language: language || null, durationSec: Math.max(total, last?.endSec ?? 0), metadata: {} },
   });
-  // Audio is not kept by default: remove every temporary file.
-  await removeRecordingDir(recordingId);
+  // Le disque local est libéré tout de suite ; l'audio complet reste dans le stockage durable (7 jours au plus, supprimable à tout
+  // moment par l'utilisateur). Sans stockage durable configuré, il n'en reste rien, comme avant.
+  await removeLocalDir(recordingId);
+  await finishAudio(recordingId);
   return { segments: await prisma.transcriptSegment.count({ where: { recordingId } }) };
 });

@@ -58,6 +58,8 @@ const schema = z.object({
   /** Remplace l'adresse déduite de R2_ACCOUNT_ID (autre service compatible S3, MinIO en local...). */
   R2_ENDPOINT: z.string().url().optional(),
   /** Audio en attente dans R2 par utilisateur : au-delà, ses nouveaux imports sont bloqués jusqu'à ce qu'il libère de la place. */
+  /** Durée de conservation de l'audio après la transcription (jours, 7 au plus : la règle de cycle de vie du bucket applique 7 jours). */
+  AUDIO_RETENTION_DAYS: z.coerce.number().int().min(1).max(7).default(7),
   R2_USER_LIMIT_MB: z.coerce.number().int().min(1).default(500),
   /** Plafond du bucket entier (palier gratuit de R2 : 10 Go) : au-delà, les nouveaux imports de tous sont refusés pour éviter un surcoût. */
   R2_TOTAL_LIMIT_MB: z.coerce.number().int().min(1).default(9000),

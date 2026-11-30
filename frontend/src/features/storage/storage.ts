@@ -4,10 +4,16 @@ export interface StorageSummary {
 }
 
 /** Audio conservé dans le stockage cloud (R2) le temps du traitement ; absent (`enabled: false`) si le service n'est pas configuré. */
-export interface CloudItem { recordingId: string; title: string; status: string; bytes: number; awaitingFile: boolean; busy: boolean }
+export interface CloudItem {
+  recordingId: string; title: string; status: string; bytes: number; awaitingFile: boolean; busy: boolean;
+  /** Date de suppression automatique de l'audio (ISO). */
+  expiresAt: string;
+  /** Transcription terminée : l'audio peut être téléchargé. */
+  downloadable: boolean;
+}
 export type CloudSummary =
   | { enabled: false }
-  | { enabled: true; usedBytes: number; limitBytes: number; serviceUsedPct: number; items: CloudItem[] };
+  | { enabled: true; usedBytes: number; limitBytes: number; serviceUsedPct: number; retentionDays: number; items: CloudItem[] };
 
 /** Taille lisible en français (1 Ko = 1024 o). */
 export function fmtBytes(n: number): string {

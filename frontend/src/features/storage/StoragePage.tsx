@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { CheckSquare, HardDrive, Square, Trash2 } from 'lucide-react';
+import { CheckSquare, Download, HardDrive, Square, Trash2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { errMsg, fmtDate, fmtDuration, useToast } from '../../hooks/core';
 import { Badge, Button, EmptyState, PageHeader, Select, Skeleton } from '../../components/ui';
@@ -80,7 +80,7 @@ export default function StoragePage() {
   const confirmRelease = async (items: { recordingId: string; title: string; bytes: number }[], all: boolean) => {
     const ok = await confirm({
       title: all ? 'Libérer tout le stockage cloud ?' : 'Supprimer ce fichier audio du cloud ?',
-      message: <>Vous allez supprimer du cloud <b>{items.length} fichier{items.length > 1 ? 's' : ''} audio</b> ({fmtBytes(items.reduce((a, i) => a + i.bytes, 0))}). Vos enregistrements et leurs transcriptions sont <b>conservés</b>, mais une transcription interrompue ne pourra reprendre qu’en renvoyant le fichier.</>,
+      message: <>Vous allez supprimer du cloud <b>{items.length} fichier{items.length > 1 ? 's' : ''} audio</b> ({fmtBytes(items.reduce((a, i) => a + i.bytes, 0))}). Vos enregistrements et leurs transcriptions sont <b>conservés</b>, mais vous ne pourrez plus télécharger l’audio, et une transcription interrompue ne pourra reprendre qu’en renvoyant le fichier.</>,
       items: items.map((i) => i.title),
       confirmLabel: 'Supprimer du cloud',
     });
@@ -92,7 +92,7 @@ export default function StoragePage() {
 
   return (
     <>
-      <PageHeader title="Stockage" sub="Espace utilisé par vos transcriptions, documents et révisions. L’audio n’est jamais conservé : il est supprimé dès que la transcription est terminée." />
+      <PageHeader title="Stockage" sub="Espace utilisé par vos transcriptions, documents et révisions. Votre audio est conservé 7 jours au plus après la transcription (section Stockage cloud), puis supprimé automatiquement." />
       {q.isLoading || !d ? <Skeleton className="h-40 w-full" /> : (
         <>
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Utilisation du stockage">
@@ -128,8 +128,8 @@ export default function StoragePage() {
               <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Stockage cloud">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
-                    <h2 className="text-sm font-semibold">Stockage cloud (audio en attente)</h2>
-                    <p className="mt-1 max-w-xl text-sm text-muted">Votre audio est mis à l’abri dans le cloud pendant sa transcription, puis <b>supprimé automatiquement dès qu’elle est terminée</b>. Seuls restent ici les fichiers dont le traitement n’a pas abouti.</p>
+                    <h2 className="text-sm font-semibold">Stockage cloud (audio conservé)</h2>
+                    <p className="mt-1 max-w-xl text-sm text-muted">Votre audio est conservé dans le cloud pour le réécouter ou le télécharger, puis <b>supprimé automatiquement {c.retentionDays} jours au plus après la transcription</b>. Vous pouvez le supprimer avant, quand vous voulez.</p>
                   </div>
                   <div className="text-right">
                     <p className="text-xl font-semibold tabular-nums">{fmtBytes(c.usedBytes)}</p>
@@ -146,7 +146,7 @@ export default function StoragePage() {
                 )}
                 {c.serviceUsedPct >= 80 && <p role="status" className="mt-3 text-xs text-muted">Le stockage audio partagé du service est rempli à {c.serviceUsedPct} % : libérer vos fichiers aide tout le monde.</p>}
                 {c.items.length === 0 ? (
-                  <p className="mt-4 text-sm text-muted">Aucun fichier audio en attente : tout est supprimé du cloud.</p>
+                  <p className="mt-4 text-sm text-muted">Aucun fichier audio conservé dans le cloud.</p>
                 ) : (
                   <>
                     <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
@@ -154,9 +154,10 @@ export default function StoragePage() {
                         <li key={i.recordingId} className="flex items-center gap-3 px-3 py-2.5 text-sm">
                           <span className="min-w-0 flex-1">
                             <Link to={`/recordings/${i.recordingId}`} className="block truncate font-medium hover:underline">{i.title}</Link>
-                            <span className="text-xs text-muted">{i.busy ? 'Traitement en cours : supprimé automatiquement à la fin' : i.awaitingFile ? 'En attente du fichier audio' : i.status === 'FAILED' ? 'Échec de la transcription' : 'Non terminé'}</span>
+                            <span className="text-xs text-muted">{i.busy ? 'Traitement en cours : suppressible une fois la transcription terminée' : i.downloadable ? `Supprimé automatiquement le ${fmtDate(i.expiresAt)}` : i.awaitingFile ? 'En attente du fichier audio' : i.status === 'FAILED' ? 'Échec de la transcription' : 'Non terminé'}</span>
                           </span>
                           <span className="tabular-nums text-muted">{fmtBytes(i.bytes)}</span>
+                          {i.downloadable && <a href={`/api/recordings/${i.recordingId}/audio`} className="inline-flex min-h-8 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-sunken"><Download className="size-4" aria-hidden />Télécharger</a>}
                           <Button size="sm" disabled={i.busy || release.isPending} onClick={() => void confirmRelease([i], false)}><Trash2 className="size-4" />Supprimer</Button>
                         </li>
                       ))}
@@ -182,7 +183,7 @@ export default function StoragePage() {
           <section className="mt-6" aria-label="Enregistrements">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-semibold">Enregistrements ({list.length}){selected.size > 0 && <span className="ml-2 font-normal text-muted">{selected.size} sélectionné{selected.size > 1 ? 's' : ''} · {fmtBytes(selectedBytes)}</span>}</h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Trier" className="w-44">
                   <option value="size">Plus volumineux d’abord</option><option value="recent">Plus récents d’abord</option><option value="old">Plus anciens d’abord</option>
                 </Select>
