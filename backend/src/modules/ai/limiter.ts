@@ -37,7 +37,7 @@ export function limitsFor(model: string): ModelLimits {
 
 export class QuotaDeferred extends Error {
   constructor(public until: Date, public reason: string, public model?: string) {
-    super(`Quota IA atteint (${reason}) : reprise vers ${until.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
+    super(`Quota IA atteint (${reason}) : reprise vers ${until.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}`);
   }
 }
 

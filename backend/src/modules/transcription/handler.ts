@@ -90,7 +90,8 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
   if (blobEnabled()) {
     // On met l'audio complet à l'abri avant tout traitement long (une pause quota peut durer des heures). Sans effet s'il y est
     // déjà ; après une restauration depuis les segments d'un direct, cela enregistre le fichier reconstitué.
-    await ctx.progress(1, { step: 'Sauvegarde de l’audio' });
+    // À la reprise après une pause quota, la barre ne doit pas retomber à 1 % : on n'annonce l'étape qu'au tout premier passage.
+    if (job.progress < 2) await ctx.progress(1, { step: 'Sauvegarde de l’audio' });
     await backupSource(recordingId, payload.sourcePath);
   }
 
@@ -108,7 +109,8 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
 
   // Empreinte de la source (durée + taille) : permet de reconnaître le même fichier réimporté après une perte, et d'en garder les morceaux déjà transcrits.
   const srcBytes = (await stat(payload.sourcePath).catch(() => null))?.size ?? 0;
-  await ctx.progress(2, { step: 'Préparation de l’audio : extraction du son et découpage', totalSec: total, srcBytes });
+  // Reprise : on repart de l'avancement déjà atteint (les morceaux transcrits sont conservés), pas de 2 %.
+  await ctx.progress(Math.max(2, job.progress), { step: 'Préparation de l’audio : extraction du son et découpage', totalSec: total, srcBytes });
   const partsDir = join(recordingDir(recordingId), 'parts');
   let parts;
   try {
