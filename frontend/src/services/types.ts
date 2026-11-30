@@ -29,7 +29,8 @@ export interface ChatMsg { id?: string; role: 'user' | 'assistant'; content: str
 export interface QuotaWindow { key: string; label: string; limit: number; safeLimit: number; used: number; remaining: number; resetsAt: string | null; source: 'estimate' }
 export interface QuotaModel {
   model: string; kind: 'transcription' | 'llm'; role: 'primary' | 'fallback'; windows: QuotaWindow[];
+  keyCount?: number; perKey?: { label: string; invalid: boolean; availableNow: boolean; nextAvailableAt: string | null; windows: QuotaWindow[] }[];
   availableNow: boolean; nextAvailableAt: string | null; limiting: string | null;
   reported: { limitRequestsDay: number | null; remainingRequestsDay: number | null; limitTokensMinute: number | null; remainingTokensMinute: number | null; observedAt: string; lastLimitHit: string | null; lastError: string | null; lastLimitAt: string | null; blockedUntil: string | null } | null;
 }
-export interface QuotaOverview { margin: number; segmentSeconds: number; models: QuotaModel[]; queue: { queued: number; running: number; waitingQuota: number; nextResumeAt: string | null } }
+export interface QuotaOverview { keys?: { count: number; labels: string[] }; margin: number; segmentSeconds: number; models: QuotaModel[]; queue: { queued: number; running: number; waitingQuota: number; nextResumeAt: string | null } }

@@ -145,5 +145,5 @@ export async function assertQuota(userId: string, kind: 'audio' | 'llm', audioMi
   }
 }
 
-export const logUsage = (data: { userId: string; kind: 'llm' | 'transcription'; model: string; inputTokens?: number; outputTokens?: number; audioSeconds?: number }) =>
+export const logUsage = (data: { userId: string; kind: 'llm' | 'transcription'; model: string; inputTokens?: number; outputTokens?: number; audioSeconds?: number; keyId?: string }) =>
   prisma.usageLog.create({ data });

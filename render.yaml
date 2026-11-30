@@ -28,6 +28,8 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: GROQ_API_KEYS      # optionnel : plusieurs cles separees par des virgules (rotation, quota cumule)
+        sync: false
       - key: GROQ_TRANSCRIPTION_MODEL
         value: whisper-large-v3-turbo
       - key: GROQ_GENERATION_MODEL

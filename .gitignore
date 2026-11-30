@@ -9,7 +9,7 @@ coverage
 playwright-report
 test-results
 tmp
-.pg-test
+.pg-test*
 .pg-dev*
 .tmp
 .tmp-e2e

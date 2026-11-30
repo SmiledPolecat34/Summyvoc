@@ -15,6 +15,7 @@ function ModelRow({ m, margin }: { m: QuotaModel; margin: number }) {
         <Badge tone={m.role === 'primary' ? 'accent' : 'neutral'}>{m.role === 'primary' ? 'Principal' : 'Repli'}</Badge>
         {m.availableNow ? <Badge tone="ok">Disponible</Badge> : <Badge tone="warn">Saturé{m.limiting ? ` : ${m.limiting}` : ''}{m.nextAvailableAt ? ` · reprise ${fmtIn(m.nextAvailableAt)} (${fmtHour(m.nextAvailableAt)})` : ''}</Badge>}
       </div>
+      {(m.keyCount ?? 1) > 1 && <p className="mt-2 text-xs text-muted">Quota total : {m.keyCount} clés × la limite d’une clé (les barres ci-dessous additionnent toutes les clés).</p>}
       <ul className="mt-3 space-y-2.5">
         {m.windows.map((w) => {
           const pct = Math.min(100, (w.used / Math.max(1, w.limit)) * 100);
@@ -33,6 +34,22 @@ function ModelRow({ m, margin }: { m: QuotaModel; margin: number }) {
           );
         })}
       </ul>
+      {(m.perKey?.length ?? 0) > 1 && (
+        <details className="mt-3 text-xs">
+          <summary className="cursor-pointer font-medium">Détail par clé ({m.perKey!.length})</summary>
+          <ul className="mt-2 space-y-2">
+            {m.perKey!.map((k) => (
+              <li key={k.label} className="rounded-md bg-sunken px-2.5 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{k.label}</span>
+                  {k.invalid ? <Badge tone="danger">Refusée par le fournisseur</Badge> : k.availableNow ? <Badge tone="ok">Disponible</Badge> : <Badge tone="warn">Saturée{k.nextAvailableAt ? ` · reprise ${fmtIn(k.nextAvailableAt)}` : ''}</Badge>}
+                </div>
+                <p className="mt-1 tabular-nums text-muted">{k.windows.filter((w) => w.key === 'audioPerDay' || w.key === 'rpd' || w.key === 'tpd').map((w) => `${w.label} ${unit(w.key, w.used)} / ${unit(w.key, w.limit)}`).join(' · ')}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div className="mt-3 border-t border-line pt-2.5 text-xs">
         {r ? (
           <p className="text-muted">
@@ -59,7 +76,7 @@ export function QuotaPanel() {
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">
-        Quotas partagés par tous les utilisateurs. Marge de sécurité : {Math.round(d.margin * 100)} % des limites (repère sur chaque barre). Audio découpé par {Math.round(d.segmentSeconds / 60)} min.
+        Quotas partagés par tous les utilisateurs{(d.keys?.count ?? 1) > 1 ? ` — rotation sur ${d.keys!.count} clés : le quota total est la somme des quotas de chaque clé` : ''}. Marge de sécurité : {Math.round(d.margin * 100)} % des limites (repère sur chaque barre). Audio découpé par {Math.round(d.segmentSeconds / 60)} min.
         {' '}File : {d.queue.running} en traitement, {d.queue.queued} en attente, {d.queue.waitingQuota} en pause quota{d.queue.nextResumeAt ? ` (prochaine reprise ${fmtIn(d.queue.nextResumeAt)})` : ''}.
       </p>
       <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Transcription</h3><div className="grid gap-3 lg:grid-cols-2">{tr.map((m) => <ModelRow key={m.model} m={m} margin={d.margin} />)}</div></section>

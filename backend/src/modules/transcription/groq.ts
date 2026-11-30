@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { env } from '../../config/env.js';
-import { HttpError, logUsage } from '../../shared/core.js';
+import { HttpError, logUsage, logger } from '../../shared/core.js';
 import {
   acquire, estimateTokens, generationModels, jitter, jitterUp, markUnavailable, parseTryAgain, QuotaDeferred, recordHeaders,
   recordRateLimit, transcriptionModels, type Lease, type Need,
 } from '../ai/limiter.js';
+import { groqKeys, markKeyInvalid } from '../ai/keys.js';
 import { cleanSegments, type RawSegment } from './quality.js';
 
 const BASE = env.GROQ_BASE_URL;
@@ -40,9 +41,9 @@ export interface WhisperSegment {
 
 const MIME: Record<string, string> = { '.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
 
-function requireKey(): string {
-  if (!env.GROQ_API_KEY) throw new HttpError(503, 'Le service d’IA n’est pas configuré sur ce serveur (clé API manquante). Contactez l’administrateur.', 'AI_NOT_CONFIGURED');
-  return env.GROQ_API_KEY;
+/** Vérifie qu'au moins une clé est configurée. La clé utilisée vient du limiteur (rotation) : voir lease.apiKey. */
+function requireKey(): void {
+  if (groqKeys().length === 0) throw new HttpError(503, 'Le service d’IA n’est pas configuré sur ce serveur (clé API manquante). Contactez l’administrateur.', 'AI_NOT_CONFIGURED');
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -85,26 +86,34 @@ async function aiError(res: Response, what: string): Promise<HttpError> {
  * the provider's "try again in" and either retries on another model, waits briefly, or defers the whole job.
  * A 429 is never a permanent failure.
  */
-async function callModel(o: { candidates: string[]; need: Need; interactive?: boolean; send: (model: string) => Promise<Response> }): Promise<{ res: Response; lease: Lease }> {
+async function callModel(o: { candidates: string[]; need: Need; interactive?: boolean; send: (model: string, apiKey: string) => Promise<Response> }): Promise<{ res: Response; lease: Lease }> {
   let lastWait = 0;
   let lastModel: string | undefined;
   for (let attempt = 0; attempt < 7; attempt++) {
     const lease = await acquire(o.candidates, o.need, { maxInlineWaitMs: o.interactive ? 12_000 : 25_000 });
     let res: Response;
     try {
-      res = await o.send(lease.model);
+      res = await o.send(lease.model, lease.apiKey);
     } catch {
       lease.release();
       await sleep(backoff(attempt));
       continue;
     }
-    await recordHeaders(lease.model, res.headers);
+    await recordHeaders(lease.model, res.headers, lease.keyId);
+    if (res.status === 401 || res.status === 403) {
+      // Clé révoquée ou mal copiée : on la met de côté (les autres clés prennent le relais) et on ne réessaie pas avec elle.
+      logger.warn({ keyLabel: lease.keyLabel, status: res.status }, 'groq key refused: set aside');
+      markKeyInvalid(lease.keyId);
+      lease.release();
+      if (groqKeys().length > 1) continue;
+      return { res, lease: { ...lease, release: () => undefined } };
+    }
     if (res.status === 429) {
       const msg = await errorMessage(res);
       const ra = Number(res.headers.get('retry-after'));
       lastWait = ra > 0 ? ra * 1000 : (parseTryAgain(msg) ?? backoff(attempt));
       lastModel = lease.model;
-      await recordRateLimit(lease.model, res.headers, msg, jitter(lastWait, 0.1));
+      await recordRateLimit(lease.model, res.headers, msg, jitter(lastWait, 0.1), lease.keyId);
       lease.release();
       continue; // acquire() now sees this model as blocked: it picks a fallback, sleeps a little, or defers the job
     }
@@ -132,16 +141,16 @@ export async function chatComplete(opts: {
   maxTokens?: number;
   model?: string;
 }): Promise<string> {
-  const key = requireKey();
+  requireKey();
   const maxTokens = opts.maxTokens ?? 4096;
   const inputTokens = estimateTokens(JSON.stringify(opts.messages).length);
   const { res, lease } = await callModel({
     candidates: opts.model ? [opts.model] : generationModels(),
     need: { tokens: inputTokens + maxTokens },
-    send: (model) =>
+    send: (model, apiKey) =>
       fetch(`${BASE}/chat/completions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({
           model,
           messages: opts.messages,
@@ -154,7 +163,7 @@ export async function chatComplete(opts: {
   try {
     if (!res.ok) throw await aiError(res, 'Génération impossible');
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-    await logUsage({ userId: opts.userId, kind: 'llm', model: lease.model, inputTokens: data.usage?.prompt_tokens ?? inputTokens, outputTokens: data.usage?.completion_tokens ?? 0 });
+    await logUsage({ userId: opts.userId, kind: 'llm', model: lease.model, keyId: lease.keyId, inputTokens: data.usage?.prompt_tokens ?? inputTokens, outputTokens: data.usage?.completion_tokens ?? 0 });
     return data.choices?.[0]?.message?.content?.trim() ?? '';
   } finally {
     lease.release();
@@ -168,18 +177,18 @@ export async function chatStream(opts: {
   onDelta: (t: string) => void;
   signal?: AbortSignal;
 }): Promise<string> {
-  const key = requireKey();
+  requireKey();
   const maxTokens = 1500;
   const inputTokens = estimateTokens(JSON.stringify(opts.messages).length);
   const { res, lease } = await callModel({
     candidates: generationModels(),
     need: { tokens: inputTokens + maxTokens },
     interactive: true,
-    send: (model) =>
+    send: (model, apiKey) =>
       fetch(`${BASE}/chat/completions`, {
         method: 'POST',
         signal: opts.signal,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({ model, messages: opts.messages, temperature: 0.2, max_tokens: maxTokens, stream: true }),
       }),
   });
@@ -210,7 +219,7 @@ export async function chatStream(opts: {
         }
       }
     }
-    await logUsage({ userId: opts.userId, kind: 'llm', model: lease.model, inputTokens, outputTokens: estimateTokens(full.length) });
+    await logUsage({ userId: opts.userId, kind: 'llm', model: lease.model, keyId: lease.keyId, inputTokens, outputTokens: estimateTokens(full.length) });
     return full.trim();
   } finally {
     lease.release();
@@ -227,7 +236,7 @@ export async function transcribeFile(opts: {
   /** Essaie d'abord le modèle le plus précis (les autres restent en secours). */
   highQuality?: boolean;
 }): Promise<{ segments: WhisperSegment[]; language: string; model: string }> {
-  const key = requireKey();
+  requireKey();
   const lang = toIsoLanguage(opts.language);
   // Groq rejects (400) clips that are essentially empty; a trailing sliver of a split file can be that short.
   if (opts.durationSec < 0.5) return { segments: [], language: lang ?? '', model: '' };
@@ -235,7 +244,7 @@ export async function transcribeFile(opts: {
   const { res, lease } = await callModel({
     candidates: opts.highQuality ? [...transcriptionModels().slice(1), ...transcriptionModels().slice(0, 1)] : transcriptionModels(),
     need: { audioSeconds: Math.max(10, Math.ceil(opts.durationSec)) }, // the provider bills at least 10 s per request
-    send: (model) => {
+    send: (model, apiKey) => {
       const form = new FormData();
       form.append('file', new Blob([new Uint8Array(bytes)], { type: MIME[extname(opts.path).toLowerCase()] ?? 'audio/mpeg' }), basename(opts.path));
       form.append('model', model);
@@ -244,13 +253,13 @@ export async function transcribeFile(opts: {
       form.append('temperature', '0');
       if (lang) form.append('language', lang);
       if (opts.prompt) form.append('prompt', opts.prompt);
-      return fetch(`${BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
+      return fetch(`${BASE}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form });
     },
   });
   try {
     if (!res.ok) throw await aiError(res, 'Transcription impossible');
     const data = (await res.json()) as { language?: string; segments?: RawSegment[]; text?: string };
-    await logUsage({ userId: opts.userId, kind: 'transcription', model: lease.model, audioSeconds: Math.max(10, opts.durationSec) });
+    await logUsage({ userId: opts.userId, kind: 'transcription', model: lease.model, keyId: lease.keyId, audioSeconds: Math.max(10, opts.durationSec) });
     const raw: RawSegment[] = (data.segments ?? (data.text ? [{ start: 0, end: opts.durationSec, text: data.text }] : []))
       .map((s) => ({ ...s, text: s.text.trim() }));
     const segments = cleanSegments(raw, opts.prompt)
