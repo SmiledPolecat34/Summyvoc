@@ -5,10 +5,12 @@ import { AlertTriangle, Check, Headphones, Mic, Monitor, Pause, Play, Square, Tr
 import { api } from '../../services/api';
 import type { Folder } from '../../services/types';
 import { errMsg, fmtClock, useToast } from '../../hooks/core';
+import { useConfirm } from '../../components/Confirm';
 import { Button, Field, Input, PageHeader, Select } from '../../components/ui';
 import { TranscriptionOptions, useTranscriptionOptions } from './TranscriptionOptions';
 import { capabilities, CaptureError, listMics, LiveRecorder, openCapture, readLevel, type Capture, type LinkStatus, type SourceMode } from './capture';
 import { Waveform } from './Waveform';
+import { flatFolders, folderLabel } from '../dashboard/folderTree';
 
 const MODES: { id: SourceMode; label: string; desc: string; icon: typeof Mic; needsDisplay: boolean }[] = [
   { id: 'MICROPHONE', label: 'Microphone', desc: 'Votre voix : notes vocales, cours, entretiens, brainstorming.', icon: Mic, needsDisplay: false },
@@ -22,6 +24,7 @@ type Phase = 'setup' | 'testing' | 'recording' | 'saving';
 export default function RecordPage() {
   const nav = useNavigate();
   const toast = useToast();
+  const confirm = useConfirm();
   const caps = capabilities();
   const [mode, setMode] = useState<SourceMode>('MICROPHONE');
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
@@ -179,7 +182,7 @@ export default function RecordPage() {
   useEffect(() => { stopRef.current = () => void stop(); }, [stop]);
 
   const cancel = async () => {
-    if (!window.confirm('Annuler et supprimer cet enregistrement ?')) return;
+    if (!(await confirm({ title: 'Annuler cet enregistrement ?', message: 'L’enregistrement en cours sera supprimé définitivement : l’audio déjà capté sera perdu.', confirmLabel: 'Supprimer l’enregistrement', cancelLabel: 'Continuer d’enregistrer' }))) return;
     capture.current?.stop();
     capture.current = null;
     if (recId.current) await api(`/recordings/${recId.current}/cancel`, { method: 'POST' }).catch(() => undefined);
@@ -254,7 +257,7 @@ export default function RecordPage() {
         {(mode === 'MICROPHONE' || mode === 'MIC_SYSTEM') && (
           <Field label="Microphone"><Select value={micId} onChange={(e) => setMicId(e.target.value)}><option value="">Par défaut du système</option>{mics.map((m, i) => <option key={m.deviceId} value={m.deviceId}>{m.label || `Microphone ${i + 1}`}</option>)}</Select></Field>
         )}
-        <Field label="Dossier"><Select value={folderId} onChange={(e) => setFolderId(e.target.value)}><option value="">Aucun</option>{folders.data?.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></Field>
+        <Field label="Dossier"><Select value={folderId} onChange={(e) => setFolderId(e.target.value)}><option value="">Aucun</option>{flatFolders(folders.data?.folders ?? []).map((f) => <option key={f.id} value={f.id}>{folderLabel(f)}</option>)}</Select></Field>
       </div>
 
       <TranscriptionOptions {...tOpts} />

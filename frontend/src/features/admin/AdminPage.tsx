@@ -6,6 +6,7 @@ import { CredentialsCard, generatePassword } from './credentials';
 import { QuotaPanel } from '../dashboard/QuotaPanel';
 import { ReportsPanel } from './ReportsPanel';
 import { CopyText } from '../../components/CopyText';
+import { useConfirm } from '../../components/Confirm';
 import { Badge, Button, Dialog, Field, Input, PageHeader, Select, Skeleton } from '../../components/ui';
 
 interface AdminUser {
@@ -17,6 +18,7 @@ interface Stats { totals: { users: number; recordings: number; documents: number
 export default function AdminPage() {
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const { me } = useAuth();
   const users = useQuery({ queryKey: ['admin-users'], queryFn: () => api<{ users: AdminUser[] }>('/admin/users') });
   const stats = useQuery({ queryKey: ['admin-stats'], queryFn: () => api<Stats>('/admin/stats') });
@@ -58,7 +60,7 @@ export default function AdminPage() {
                     <Button size="sm" variant="ghost" onClick={() => { setLimits(u); setLim({ audio: u.effectiveLimits.dailyAudioMinutes, llm: u.effectiveLimits.dailyLlmRequests, storage: u.effectiveLimits.storageMb }); }}>Limites</Button>
                     <Button size="sm" variant="ghost" onClick={() => { setReset(u); setNewPw(generatePassword()); }}>Mot de passe</Button>
                     {u.id !== me?.user.id && <Button size="sm" variant="ghost" onClick={() => patch.mutate({ id: u.id, body: { active: !u.active } })}>{u.active ? 'Désactiver' : 'Réactiver'}</Button>}
-                    {u.id !== me?.user.id && <Button size="sm" variant="ghost" className="text-danger" onClick={() => window.confirm(`Supprimer définitivement ${u.email} et toutes ses données ?`) && remove.mutate(u.id)}>Supprimer</Button>}
+                    {u.id !== me?.user.id && <Button size="sm" variant="ghost" className="text-danger" onClick={async () => { if (await confirm({ title: 'Supprimer ce compte ?', message: <>Le compte <b>{u.email}</b> sera supprimé définitivement, avec tous ses enregistrements, documents, quiz et conversations. Cette action est irréversible.</>, confirmLabel: 'Supprimer définitivement' })) remove.mutate(u.id); }}>Supprimer</Button>}
                   </div></td>
                 </tr>
               ))}

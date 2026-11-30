@@ -43,6 +43,22 @@ export function pdfBuffer(pages: string[][]): Buffer {
   return Buffer.from(out, 'latin1');
 }
 
+/** Boîte de confirmation de l'application (remplace window.confirm) : la valide par son bouton principal. */
+export async function acceptConfirm(page: Page, name: string | RegExp, opts: { type?: string } = {}) {
+  const dialog = page.getByRole('dialog', { name });
+  await expect(dialog).toBeVisible();
+  if (opts.type) await dialog.getByRole('textbox').fill(opts.type);
+  await dialog.locator('button[type="submit"]').click();
+  await expect(dialog).toHaveCount(0);
+}
+/** La refuse (bouton Annuler) et vérifie qu'elle se ferme. */
+export async function cancelConfirm(page: Page, name: string | RegExp) {
+  const dialog = page.getByRole('dialog', { name });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /^(Annuler|Continuer)/ }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 export async function submitLogin(page: Page, email: string, password: string) {
   await page.goto('/login');
   await page.getByLabel('Adresse e-mail').fill(email);

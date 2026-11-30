@@ -24,6 +24,17 @@ Coût visé : **0 €/mois**. Les limites ci-dessous ont été relevées le 28/1
 3. Copiez *OAuth client ID* → `NOTION_CLIENT_ID` et *OAuth client secret* → `NOTION_CLIENT_SECRET` ; l’URI de redirection est déduite automatiquement de l’adresse du site (aucune variable à régler ; `NOTION_REDIRECT_URI` n’est utile que pour la forcer).
 4. Une intégration publique peut exiger des champs d’organisation (nom, lien de confidentialité…) dans la fiche Notion. Chaque utilisateur Summyvoc clique ensuite sur « Connecter Notion », choisit les pages partagées, puis sélectionne la destination dans *Intégrations*.
 
+## 3 bis. E-mail des signalements (optionnel, Resend)
+
+Les messages de la rubrique « Signaler un problème » arrivent dans Administration et, si l’e-mail est configuré, dans votre boîte.
+
+1. Compte gratuit sur <https://resend.com>, créé **avec l’adresse qui doit recevoir les messages**.
+2. *API Keys* → *Create API Key* (droit « Sending access ») → copiez la clé `re_…` (elle ne s’affiche qu’une fois).
+3. Sur Render → *Environment* : `RESEND_API_KEY` = la clé, `REPORT_TO_EMAIL` = **la même adresse que le compte Resend**.
+4. Redéployez. Dans *Administration* → « Service e-mail » : l’état passe à *Configuré* ; cliquez sur *Envoyer un e-mail de test*, puis sur *Renvoyer l’e-mail* pour les signalements restés en attente.
+
+Sans domaine vérifié, Resend n’autorise que l’expéditeur `onboarding@resend.dev` et seulement vers l’adresse du compte : c’est suffisant pour recevoir les signalements. Pour envoyer vers une autre adresse, vérifiez un domaine dans Resend et changez `REPORT_FROM_EMAIL`. L’adresse du destinataire n’est jamais affichée aux utilisateurs (masquée aussi pour l’administrateur).
+
 ## 4. Render
 
 1. Compte sur <https://render.com>, connectez GitHub.

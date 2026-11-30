@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { HardDrive, Trash2 } from 'lucide-react';
+import { CheckSquare, HardDrive, Square, Trash2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { errMsg, fmtDate, fmtDuration, useToast } from '../../hooks/core';
 import { Badge, Button, EmptyState, PageHeader, Select, Skeleton } from '../../components/ui';
+import { useConfirm } from '../../components/Confirm';
 import { fmtBytes, type StorageSummary } from './storage';
 
 interface StorageRecording {
@@ -27,6 +28,7 @@ type Sort = 'size' | 'recent' | 'old';
 export default function StoragePage() {
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const q = useQuery({ queryKey: ['storage'], queryFn: () => api<StorageData>('/storage') });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<Sort>('size');
@@ -55,8 +57,21 @@ export default function StoragePage() {
   const selectedBytes = list.filter((r) => selected.has(r.id)).reduce((a, r) => a + r.totalBytes, 0);
   const allSelected = list.length > 0 && list.every((r) => selected.has(r.id));
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const confirmDelete = (ids: string[], what: string) => { if (window.confirm(`Supprimer définitivement ${what} ? Cette action est irréversible.`)) del.mutate(ids); };
-  const confirmPurge = (w: 'quizzes' | 'chats' | 'versions', what: string) => { if (window.confirm(`${what} Cette action est irréversible.`)) purge.mutate(w); };
+  const confirmDelete = async (ids: string[]) => {
+    const chosen = list.filter((r) => ids.includes(r.id));
+    const everything = chosen.length === list.length && list.length > 1;
+    const ok = await confirm({
+      title: everything ? 'Supprimer TOUS vos enregistrements ?' : `Supprimer ${chosen.length} enregistrement${chosen.length > 1 ? 's' : ''} ?`,
+      message: <>Vous allez supprimer définitivement <b>{chosen.length} enregistrement{chosen.length > 1 ? 's' : ''}</b> ({fmtBytes(chosen.reduce((a, r) => a + r.totalBytes, 0))}) avec leurs transcriptions, comptes rendus, fiches, flashcards, quiz, conversations et exports. <b>Cette action est irréversible.</b></>,
+      items: chosen.map((r) => r.title),
+      confirmLabel: 'Supprimer définitivement',
+      ...(everything ? { requireText: 'SUPPRIMER' } : {}),
+    });
+    if (ok) del.mutate(ids);
+  };
+  const confirmPurge = async (w: 'quizzes' | 'chats' | 'versions', title: string, message: string) => {
+    if (await confirm({ title, message: <>{message} <b>Cette action est irréversible.</b></>, confirmLabel: 'Supprimer définitivement' })) purge.mutate(w);
+  };
 
   return (
     <>
@@ -91,20 +106,23 @@ export default function StoragePage() {
           <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Libérer de l’espace">
             <h2 className="text-sm font-semibold">Libérer de l’espace sans supprimer d’enregistrement</h2>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('versions', 'Supprimer l’historique des anciennes versions de vos documents (la version actuelle est conservée) ?')}>Supprimer l’historique des versions</Button>
-              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('quizzes', `Supprimer tous vos quiz et résultats (${fmtBytes(d.breakdown.quizzes)}) ?`)} disabled={d.breakdown.quizzes === 0}>Vider les quiz ({fmtBytes(d.breakdown.quizzes)})</Button>
-              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('chats', `Supprimer toutes vos conversations de chat (${fmtBytes(d.breakdown.chats)}) ?`)} disabled={d.breakdown.chats === 0}>Vider les chats ({fmtBytes(d.breakdown.chats)})</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('versions', 'Supprimer l’historique des versions ?', 'Les anciennes versions de vos comptes rendus et fiches seront supprimées. La version actuelle de chaque document est conservée.')}>Supprimer l’historique des versions</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('quizzes', 'Vider tous vos quiz ?', `Tous vos quiz et leurs résultats (${fmtBytes(d.breakdown.quizzes)}) seront supprimés. Vos enregistrements ne sont pas touchés.`)} disabled={d.breakdown.quizzes === 0}>Vider les quiz ({fmtBytes(d.breakdown.quizzes)})</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('chats', 'Vider toutes vos conversations ?', `Toutes vos conversations de chat IA (${fmtBytes(d.breakdown.chats)}) seront supprimées. Vos enregistrements ne sont pas touchés.`)} disabled={d.breakdown.chats === 0}>Vider les chats ({fmtBytes(d.breakdown.chats)})</Button>
             </div>
           </section>
 
           <section className="mt-6" aria-label="Enregistrements">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold">Enregistrements ({list.length})</h2>
+              <h2 className="text-sm font-semibold">Enregistrements ({list.length}){selected.size > 0 && <span className="ml-2 font-normal text-muted">{selected.size} sélectionné{selected.size > 1 ? 's' : ''} · {fmtBytes(selectedBytes)}</span>}</h2>
               <div className="flex items-center gap-2">
                 <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Trier" className="w-44">
                   <option value="size">Plus volumineux d’abord</option><option value="recent">Plus récents d’abord</option><option value="old">Plus anciens d’abord</option>
                 </Select>
-                <Button size="sm" variant="primary" disabled={selected.size === 0} loading={del.isPending} onClick={() => confirmDelete([...selected], `${selected.size} enregistrement(s) (${fmtBytes(selectedBytes)})`)}>
+                <Button size="sm" disabled={list.length === 0} onClick={() => setSelected(allSelected ? new Set() : new Set(list.map((r) => r.id)))} aria-pressed={allSelected}>
+                  {allSelected ? <Square className="size-4" /> : <CheckSquare className="size-4" />}{allSelected ? 'Tout désélectionner' : `Tout sélectionner (${list.length})`}
+                </Button>
+                <Button size="sm" variant="primary" disabled={selected.size === 0} loading={del.isPending} onClick={() => void confirmDelete([...selected])}>
                   <Trash2 className="size-4" />Supprimer{selected.size ? ` (${selected.size})` : ''}
                 </Button>
               </div>

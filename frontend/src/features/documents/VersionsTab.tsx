@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import type { Doc, DocVersion } from '../../services/types';
 import { errMsg, useToast } from '../../hooks/core';
 import { Button, EmptyState, Select, Skeleton } from '../../components/ui';
+import { useConfirm } from '../../components/Confirm';
 
 const SRC: Record<string, string> = { GENERATED: 'Générée par l’IA', MANUAL: 'Modification manuelle', RESTORED: 'Restaurée', SECTION: 'Section régénérée' };
 
@@ -28,6 +29,7 @@ export function diffLines(a: string, b: string): { t: 'same' | 'add' | 'del'; s:
 export function VersionsTab({ recordingId }: { recordingId: string }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const docs = useQuery({ queryKey: ['documents', recordingId], queryFn: () => api<{ documents: Doc[] }>(`/recordings/${recordingId}/documents`) });
   const [docId, setDocId] = useState('');
   const doc = docs.data?.documents.find((d) => d.id === docId) ?? docs.data?.documents[0];
@@ -57,7 +59,7 @@ export function VersionsTab({ recordingId }: { recordingId: string }) {
             {v.version === vq.data?.current ? <span className="text-xs font-medium text-accent">Actuelle</span> : (
               <>
                 <Button size="sm" variant={cmp === v.version ? 'primary' : 'secondary'} onClick={() => setCmp(cmp === v.version ? null : v.version)}>Comparer</Button>
-                <Button size="sm" onClick={() => window.confirm(`Restaurer la version ${v.version} ? La version actuelle reste dans l’historique.`) && restore.mutate(v.version)}><RotateCcw className="size-3.5" />Restaurer</Button>
+                <Button size="sm" onClick={async () => { if (await confirm({ title: `Restaurer la version ${v.version} ?`, message: 'La version actuelle reste dans l’historique : vous pourrez y revenir.', confirmLabel: 'Restaurer', tone: 'neutral' })) restore.mutate(v.version); }}><RotateCcw className="size-3.5" />Restaurer</Button>
               </>
             )}
           </li>

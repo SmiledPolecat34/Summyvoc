@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { newUser } from './helpers';
+import { acceptConfirm, newUser } from './helpers';
 
 // Micro simulé par le navigateur : il produit un signal sonore réel, sans matériel ni fenêtre d'autorisation.
 test.use({ launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } });
@@ -46,15 +46,15 @@ test.describe('enregistrement au micro', () => {
     await u.page.getByRole('button', { name: /^Démarrer/ }).click();
     const clock = u.page.locator('span.font-mono').first();
     await expect(clock).not.toHaveText('0:00', { timeout: 10_000 });
-    await u.page.getByRole('button', { name: 'Pause' }).click();
+    await u.page.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect(u.page.getByRole('heading', { name: 'En pause' })).toBeVisible();
     const frozen = await clock.textContent();
     await u.page.waitForTimeout(2000);
     expect(await clock.textContent()).toBe(frozen);
     await u.page.getByRole('button', { name: 'Reprendre' }).click();
     await expect(clock).not.toHaveText(frozen!, { timeout: 10_000 });
-    u.page.once('dialog', (d) => void d.accept());
     await u.page.getByRole('button', { name: 'Annuler' }).click();
+    await acceptConfirm(u.page, 'Annuler cet enregistrement ?');
     await u.ctx.close();
   });
 
@@ -64,8 +64,9 @@ test.describe('enregistrement au micro', () => {
     await consent(u.page);
     await u.page.getByRole('button', { name: /^Démarrer/ }).click();
     await expect(u.page.getByRole('heading', { name: 'Enregistrement en cours' })).toBeVisible();
-    u.page.once('dialog', (d) => { expect(d.message()).toContain('supprimer'); void d.accept(); });
     await u.page.getByRole('button', { name: 'Annuler' }).click();
+    await expect(u.page.getByRole('dialog', { name: 'Annuler cet enregistrement ?' })).toContainText('supprimé');
+    await acceptConfirm(u.page, 'Annuler cet enregistrement ?');
     await expect(u.page.getByRole('heading', { name: 'Nouvel enregistrement' })).toBeVisible();
     expect((await (await u.page.request.get('/api/recordings')).json()).total).toBe(0);
     await u.ctx.close();
@@ -85,7 +86,7 @@ test.describe('enregistrement au micro', () => {
     await expect(u.page.getByText(/Panne simulée/).first()).toBeVisible();
     const retry = u.page.getByRole('button', { name: 'Relancer l’envoi' });
     await expect(retry).toBeVisible();
-    await expect(u.page.getByRole('button', { name: 'Pause' })).toHaveCount(0); // plus de pause possible
+    await expect(u.page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0); // plus de pause possible
     fail = false;
     await retry.click();
     await expect(u.page).toHaveURL(/\/recordings\/[a-z0-9]+/, { timeout: 30_000 });

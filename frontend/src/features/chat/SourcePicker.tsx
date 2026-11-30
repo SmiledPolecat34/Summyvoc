@@ -1,0 +1,119 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, ChevronRight, FileText, FolderClosed } from 'lucide-react';
+import { api } from '../../services/api';
+import type { Folder } from '../../services/types';
+import { Button, Input, Skeleton } from '../../components/ui';
+import { buildTree, type FolderNode } from '../dashboard/folderTree';
+
+interface SourceRec { id: string; title: string; folderId: string | null; source: string; durationSec: number; createdAt: string }
+interface Sources { folders: Folder[]; recordings: SourceRec[]; max: number }
+
+/** Case à cocher à trois états (tout / partiel / rien) pour les dossiers. */
+function TriCheck({ checked, partial, onChange, label }: { checked: boolean; partial: boolean; onChange: () => void; label: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = partial && !checked; }, [partial, checked]);
+  return <input ref={ref} type="checkbox" className="accent-[var(--accent)]" checked={checked} onChange={onChange} aria-label={label} aria-checked={partial && !checked ? 'mixed' : checked} />;
+}
+
+/**
+ * Choix des sources d'une conversation : un ou plusieurs fichiers, un ou plusieurs dossiers (sous-dossiers compris).
+ * Cocher un dossier sélectionne tous les enregistrements terminés qu'il contient.
+ */
+export function SourcePicker({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
+  const q = useQuery({ queryKey: ['chat-sources'], queryFn: () => api<Sources>('/chat/sources') });
+  const [filter, setFilter] = useState('');
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState('');
+  const selected = useMemo(() => new Set(value), [value]);
+  const max = q.data?.max ?? 50;
+
+  const data = q.data;
+  const tree = useMemo(() => buildTree(data?.folders ?? []), [data]);
+  const byFolder = useMemo(() => {
+    const ids = new Set((data?.folders ?? []).map((f) => f.id));
+    const m = new Map<string | null, SourceRec[]>();
+    for (const r of data?.recordings ?? []) {
+      const key = r.folderId && ids.has(r.folderId) ? r.folderId : null;
+      m.set(key, [...(m.get(key) ?? []), r]);
+    }
+    return m;
+  }, [data]);
+
+  const term = filter.trim().toLowerCase();
+  const matches = (r: SourceRec) => !term || r.title.toLowerCase().includes(term);
+  /** Tous les enregistrements d'un dossier et de ses sous-dossiers. */
+  const recsOf = (n: FolderNode): SourceRec[] => [...(byFolder.get(n.id) ?? []), ...n.children.flatMap(recsOf)];
+  const visible = (n: FolderNode): boolean => recsOf(n).some(matches);
+
+  const apply = (ids: string[], on: boolean) => {
+    const next = new Set(value);
+    let refused = 0;
+    for (const id of ids) {
+      if (!on) next.delete(id);
+      else if (next.size < max || next.has(id)) next.add(id);
+      else refused++;
+    }
+    setNotice(refused ? `Limite de ${max} sources atteinte : ${refused} enregistrement${refused > 1 ? 's' : ''} non ajouté${refused > 1 ? 's' : ''}.` : '');
+    onChange([...next]);
+  };
+  const toggleRec = (id: string) => apply([id], !selected.has(id));
+  const toggleFolder = (n: FolderNode) => { const ids = recsOf(n).filter(matches).map((r) => r.id); apply(ids, !ids.every((id) => selected.has(id))); };
+  const toggleOpen = (id: string) => setClosed((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
+
+  const recRow = (r: SourceRec, depth: number) => (
+    <label key={r.id} className="flex cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 text-sm hover:bg-sunken" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
+      <input type="checkbox" className="accent-[var(--accent)]" checked={selected.has(r.id)} onChange={() => toggleRec(r.id)} />
+      <FileText className="size-3.5 shrink-0 text-muted" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{r.title}</span>
+    </label>
+  );
+  const folderRow = (n: FolderNode): React.ReactNode => {
+    if (!visible(n)) return null;
+    const ids = recsOf(n).filter(matches).map((r) => r.id);
+    const count = ids.filter((id) => selected.has(id)).length;
+    const open = term ? true : !closed.has(n.id);
+    return (
+      <div key={n.id}>
+        <div className="flex items-center gap-2 rounded-md py-1.5 pr-2 text-sm hover:bg-sunken" style={{ paddingLeft: `${0.5 + n.depth * 1.25}rem` }}>
+          <button type="button" onClick={() => toggleOpen(n.id)} aria-label={`${open ? 'Replier' : 'Déplier'} ${n.name}`} aria-expanded={open} className="text-muted">{open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}</button>
+          <TriCheck checked={ids.length > 0 && count === ids.length} partial={count > 0} onChange={() => toggleFolder(n)} label={`Dossier ${n.name} (${ids.length} enregistrement${ids.length > 1 ? 's' : ''})`} />
+          <FolderClosed className="size-4 shrink-0" style={{ color: n.color }} aria-hidden />
+          <button type="button" onClick={() => toggleFolder(n)} className="min-w-0 flex-1 truncate text-left font-medium">{n.name}</button>
+          <span className="text-xs tabular-nums text-muted">{count > 0 ? `${count}/` : ''}{ids.length}</span>
+        </div>
+        {open && <>{(byFolder.get(n.id) ?? []).filter(matches).map((r) => recRow(r, n.depth + 1))}{n.children.map(folderRow)}</>}
+      </div>
+    );
+  };
+
+  if (q.isLoading || !data) return <Skeleton className="h-32 w-full" />;
+  const loose = (byFolder.get(null) ?? []).filter(matches);
+  const none = data.recordings.length === 0;
+  const allIds = data.recordings.filter(matches).map((r) => r.id);
+  return (
+    <div className="mb-5">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-sm font-medium">Choisissez les sources : un ou plusieurs dossiers, ou des fichiers <span className="font-normal text-muted">({value.length}/{max})</span></p>
+        <Button size="sm" disabled={none} onClick={() => apply(allIds, true)}>Tout sélectionner</Button>
+        <Button size="sm" disabled={value.length === 0} onClick={() => { setNotice(''); onChange([]); }}>Tout désélectionner</Button>
+      </div>
+      <div className="mb-2 max-w-sm"><Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtrer par titre…" aria-label="Filtrer les sources" /></div>
+      <div className="max-h-72 overflow-y-auto rounded-lg border border-line bg-surface p-2" role="group" aria-label="Sources disponibles">
+        {none ? <p className="p-3 text-sm text-muted">Aucune transcription terminée : enregistrez ou importez un fichier pour pouvoir en discuter.</p> : (
+          <>
+            {tree.map(folderRow)}
+            {loose.length > 0 && (
+              <div className={tree.length ? 'mt-1 border-t border-line pt-1' : ''}>
+                {tree.length > 0 && <p className="px-2 py-1 text-xs font-medium text-muted">Sans dossier</p>}
+                {loose.map((r) => recRow(r, 0))}
+              </div>
+            )}
+            {term && tree.every((n) => !visible(n)) && loose.length === 0 && <p className="p-3 text-sm text-muted">Aucun résultat pour « {filter} ».</p>}
+          </>
+        )}
+      </div>
+      {notice && <p role="status" className="mt-2 text-xs text-warn">{notice}</p>}
+    </div>
+  );
+}

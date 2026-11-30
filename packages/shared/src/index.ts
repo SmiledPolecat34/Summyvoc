@@ -142,9 +142,12 @@ export const generateFlashcardsSchema = z.object({
 
 export const reviewFlashcardSchema = z.object({ known: z.boolean() });
 
+/** Nombre maximal d'enregistrements dans une même conversation (dossiers entiers compris). */
+export const CHAT_MAX_SOURCES = 50;
+
 export const chatSendSchema = z.object({
   conversationId: z.string().optional(),
-  recordingIds: z.array(z.string()).min(1).max(10).optional(),
+  recordingIds: z.array(z.string()).min(1).max(CHAT_MAX_SOURCES).optional(),
   message: z.string().min(1).max(4000),
 });
 

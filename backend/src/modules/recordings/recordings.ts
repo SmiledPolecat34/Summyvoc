@@ -42,6 +42,7 @@ recordingsRouter.get(
         page: z.coerce.number().int().min(1).default(1),
         pageSize: z.coerce.number().int().min(1).max(100).default(20),
         folderId: z.string().optional(),
+        subfolders: z.enum(['true', 'false']).default('true'),
         favorite: z.enum(['true']).optional(),
         status: z.string().optional(),
         search: z.string().max(100).optional(),
@@ -51,7 +52,7 @@ recordingsRouter.get(
     );
     const where = {
       userId: req.user!.id,
-      ...(q.folderId ? { folderId: q.folderId } : {}),
+      ...(q.folderId ? { folderId: q.subfolders === 'false' ? q.folderId : { in: await folderTreeIds(req.user!.id, q.folderId) } } : {}),
       ...(q.favorite ? { favorite: true } : {}),
       status: (q.status ?? { not: 'DRAFT' }) as never, // DRAFT = import par morceaux en cours : masqué tant qu'il n'est pas terminé
       ...(q.hasDoc ? { documents: { some: { type: q.hasDoc } } } : {}),
@@ -388,6 +389,47 @@ export async function ownedFolder(userId: string, id: string) {
   return f;
 }
 
+/** Profondeur maximale de l'arborescence (dossier racine = 1). */
+export const FOLDER_MAX_DEPTH = 8;
+
+/** Identifiants d'un dossier et de tous ses sous-dossiers (à n'importe quelle profondeur), limités à l'utilisateur. */
+export async function folderTreeIds(userId: string, rootId: string): Promise<string[]> {
+  const all = await prisma.folder.findMany({ where: { userId }, select: { id: true, parentId: true } });
+  const kids = new Map<string, string[]>();
+  for (const f of all) if (f.parentId) kids.set(f.parentId, [...(kids.get(f.parentId) ?? []), f.id]);
+  const out: string[] = [];
+  const queue = [rootId];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (out.includes(id)) continue; // garde-fou contre un cycle accidentel
+    out.push(id);
+    queue.push(...(kids.get(id) ?? []));
+  }
+  return out;
+}
+
+/** Nombre de niveaux au-dessus d'un dossier (lui compris) : détecte aussi les cycles. */
+async function depthOf(userId: string, id: string | null): Promise<number> {
+  const all = new Map((await prisma.folder.findMany({ where: { userId }, select: { id: true, parentId: true } })).map((f) => [f.id, f.parentId]));
+  let depth = 0;
+  const seen = new Set<string>();
+  for (let cur = id; cur; cur = all.get(cur) ?? null) {
+    if (seen.has(cur)) throw badRequest('Arborescence invalide (boucle détectée)');
+    seen.add(cur);
+    depth++;
+  }
+  return depth;
+}
+
+/** Hauteur du sous-arbre d'un dossier (lui compris). */
+async function heightOf(userId: string, id: string): Promise<number> {
+  const all = await prisma.folder.findMany({ where: { userId }, select: { id: true, parentId: true } });
+  const kids = new Map<string, string[]>();
+  for (const f of all) if (f.parentId) kids.set(f.parentId, [...(kids.get(f.parentId) ?? []), f.id]);
+  const walk = (x: string, seen: Set<string>): number => (seen.has(x) ? 0 : 1 + Math.max(0, ...(kids.get(x) ?? []).map((k) => walk(k, new Set([...seen, x])))));
+  return walk(id, new Set());
+}
+
 export const foldersRouter = Router();
 foldersRouter.use(requireAuth);
 foldersRouter.get('/', h(async (req, res) => {
@@ -396,8 +438,11 @@ foldersRouter.get('/', h(async (req, res) => {
 }));
 foldersRouter.post('/', h(async (req, res) => {
   const d = parse(folderSchema, req.body);
-  if (d.parentId) await ownedFolder(req.user!.id, d.parentId);
-  res.status(201).json({ folder: await prisma.folder.create({ data: { userId: req.user!.id, name: d.name, color: d.color, parentId: d.parentId ?? null } }) });
+  if (d.parentId) {
+    await ownedFolder(req.user!.id, d.parentId);
+    if ((await depthOf(req.user!.id, d.parentId)) >= FOLDER_MAX_DEPTH) throw badRequest(`Un dossier ne peut pas être imbriqué sur plus de ${FOLDER_MAX_DEPTH} niveaux`);
+  }
+  res.status(201).json({ folder: await prisma.folder.create({ data: { userId: req.user!.id, name: d.name.trim(), color: d.color, parentId: d.parentId ?? null } }) });
 }));
 foldersRouter.patch('/:id', h(async (req, res) => {
   const f = await ownedFolder(req.user!.id, String(req.params.id));
@@ -405,12 +450,19 @@ foldersRouter.patch('/:id', h(async (req, res) => {
   if (d.parentId) {
     if (d.parentId === f.id) throw badRequest('Un dossier ne peut pas être son propre parent');
     await ownedFolder(req.user!.id, d.parentId);
+    if ((await folderTreeIds(req.user!.id, f.id)).includes(d.parentId)) throw badRequest('Un dossier ne peut pas être déplacé dans l’un de ses sous-dossiers');
+    if ((await depthOf(req.user!.id, d.parentId)) + (await heightOf(req.user!.id, f.id)) > FOLDER_MAX_DEPTH) throw badRequest(`Un dossier ne peut pas être imbriqué sur plus de ${FOLDER_MAX_DEPTH} niveaux`);
   }
-  res.json({ folder: await prisma.folder.update({ where: { id: f.id }, data: d }) });
+  res.json({ folder: await prisma.folder.update({ where: { id: f.id }, data: { ...d, ...(d.name !== undefined ? { name: d.name.trim() } : {}) } }) });
 }));
 foldersRouter.delete('/:id', h(async (req, res) => {
   const f = await ownedFolder(req.user!.id, String(req.params.id));
-  await prisma.folder.delete({ where: { id: f.id } }); // recordings fall back to "no folder"
+  // Rien n'est supprimé avec le dossier : sous-dossiers et enregistrements remontent d'un niveau (ou sortent des dossiers si c'était un dossier racine).
+  await prisma.$transaction([
+    prisma.folder.updateMany({ where: { parentId: f.id, userId: req.user!.id }, data: { parentId: f.parentId } }),
+    prisma.recording.updateMany({ where: { folderId: f.id, userId: req.user!.id }, data: { folderId: f.parentId } }),
+    prisma.folder.delete({ where: { id: f.id } }),
+  ]);
   res.status(204).end();
 }));
 

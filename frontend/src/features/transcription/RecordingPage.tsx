@@ -6,6 +6,7 @@ import { api } from '../../services/api';
 import type { DocSummary, ExternalExport, Folder, Job, Recording } from '../../services/types';
 import { errMsg, fmtDate, fmtHour, fmtIn, useToast, fmtLength } from '../../hooks/core';
 import { Badge, Button, Input, Progress, Select, Skeleton, StatusBadge, Tabs } from '../../components/ui';
+import { useConfirm } from '../../components/Confirm';
 import { TranscriptTab } from './TranscriptTab';
 import { DocumentTab } from '../documents/DocumentTab';
 import { VersionsTab } from '../documents/VersionsTab';
@@ -13,6 +14,7 @@ import { QuizTab } from '../quizzes/QuizTab';
 import { FlashcardsTab } from '../flashcards/FlashcardsTab';
 import { ChatPanel } from '../chat/ChatPanel';
 import { ExportsTab } from '../exports/ExportsTab';
+import { flatFolders, folderLabel } from '../dashboard/folderTree';
 
 type Tab = 'overview' | 'transcript' | 'summary' | 'study' | 'quiz' | 'flashcards' | 'chat' | 'versions' | 'exports';
 interface Detail { recording: Recording; documents: DocSummary[]; jobs: Job[]; exports: ExternalExport[]; folder: Folder | null }
@@ -27,6 +29,7 @@ export default function RecordingPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const toast = useToast();
+  const confirm = useConfirm();
   const [tagInput, setTagInput] = useState('');
 
   const q = useQuery({
@@ -75,7 +78,7 @@ export default function RecordingPage() {
             className="min-w-0 flex-1 rounded-md bg-transparent px-1 py-0.5 text-xl font-semibold tracking-tight hover:bg-sunken focus:bg-sunken"
           />
           <button onClick={() => update.mutate({ favorite: !r.favorite })} aria-label={r.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-pressed={r.favorite} className="rounded-md p-2 text-muted hover:bg-sunken"><Star className={`size-5 ${r.favorite ? 'fill-current text-warn' : ''}`} /></button>
-          <button onClick={() => window.confirm('Supprimer définitivement cet enregistrement et tous ses documents ?') && remove.mutate()} aria-label="Supprimer" className="rounded-md p-2 text-muted hover:bg-sunken hover:text-danger"><Trash2 className="size-5" /></button>
+          <button onClick={async () => { if (await confirm({ title: 'Supprimer définitivement cet enregistrement ?', message: 'La transcription, les comptes rendus, fiches, flashcards, quiz, conversations et exports associés seront supprimés. Cette action est irréversible.', items: [r.title], confirmLabel: 'Supprimer définitivement' })) remove.mutate(); }} aria-label="Supprimer" className="rounded-md p-2 text-muted hover:bg-sunken hover:text-danger"><Trash2 className="size-5" /></button>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-sm text-muted">
           <span>{fmtDate(r.createdAt)}</span><span>{fmtLength(r)}</span><span>{r.source === 'DOCUMENT' && r.metadata.origin === 'notion' ? 'Page Notion' : SOURCE[r.source] ?? r.source}</span>
@@ -109,7 +112,7 @@ export default function RecordingPage() {
             </div>
             <aside className="space-y-4 text-sm">
               <label className="block"><span className="mb-1 block text-xs font-medium text-muted">Dossier</span>
-                <Select value={r.folderId ?? ''} onChange={(e) => update.mutate({ folderId: e.target.value || null })}><option value="">Aucun</option>{folders.data?.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></label>
+                <Select value={r.folderId ?? ''} onChange={(e) => update.mutate({ folderId: e.target.value || null })}><option value="">Aucun</option>{flatFolders(folders.data?.folders ?? []).map((f) => <option key={f.id} value={f.id}>{folderLabel(f)}</option>)}</Select></label>
               <div><span className="mb-1 block text-xs font-medium text-muted">Tags</span>
                 <div className="mb-2 flex flex-wrap gap-1.5">{r.tags.map((t) => <button key={t} onClick={() => update.mutate({ tags: r.tags.filter((x) => x !== t) })} className="rounded-md bg-sunken px-2 py-0.5 text-xs hover:line-through" aria-label={`Retirer le tag ${t}`}>#{t}</button>)}</div>
                 <Input value={tagInput} onChange={(e) => setTagInput(e.target.value)} placeholder="Ajouter un tag…" maxLength={40} onKeyDown={(e) => { if (e.key === 'Enter' && tagInput.trim()) { update.mutate({ tags: [...new Set([...r.tags, tagInput.trim().toLowerCase()])] }); setTagInput(''); } }} /></div>

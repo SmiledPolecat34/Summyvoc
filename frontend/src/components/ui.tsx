@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Eye, EyeOff, Loader2, X } from 'lucide-react';
 import { fmtHour, fmtIn } from '../hooks/core';
 
@@ -25,7 +25,7 @@ export function Button({ variant = 'secondary', loading, size = 'md', className,
 }
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 text-sm placeholder:text-muted/70 focus-visible:border-accent';
-export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(field, 'h-9', className)} />;
+export const Input = ({ className, ...p }: ComponentProps<'input'>) => <input {...p} className={cx(field, 'h-9', className)} />;
 /** Champ mot de passe avec bouton « afficher / masquer » (œil). À utiliser pour tout champ masqué. */
 export function PasswordInput({ className, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
   const [shown, setShown] = useState(false);

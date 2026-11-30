@@ -6,6 +6,7 @@ import { api } from '../../services/api';
 import type { Folder, Recording } from '../../services/types';
 import { fmtDate, fmtIn, fmtLength } from '../../hooks/core';
 import { Button, EmptyState, Input, PageHeader, Progress, Skeleton, StatusBadge } from '../../components/ui';
+import { folderPath } from '../dashboard/folderTree';
 
 type Mode = 'all' | 'favorites' | 'SUMMARY' | 'STUDY_SHEET';
 const TITLES: Record<Mode, [string, string]> = {
@@ -34,12 +35,21 @@ export default function RecordingsList({ mode }: { mode: Mode }) {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['recordings'] }),
   });
   const [title, sub] = TITLES[mode];
-  const folderName = folders.data?.folders.find((f) => f.id === folderId)?.name;
+  const allFolders = folders.data?.folders ?? [];
+  const folderName = allFolders.find((f) => f.id === folderId)?.name;
+  const current = allFolders.find((f) => f.id === folderId);
+  const subfolders = folderId ? allFolders.filter((f) => f.parentId === folderId) : [];
   const totalPages = Math.max(1, Math.ceil((q.data?.total ?? 0) / 15));
 
   return (
     <>
-      <PageHeader title={folderName ?? title} sub={folderName ? `Dossier · ${q.data?.total ?? 0} enregistrement(s)` : sub} actions={<Link to="/record"><Button variant="primary"><Mic className="size-4" />Nouveau</Button></Link>} />
+      <PageHeader title={folderName ?? title} sub={folderName ? `Dossier ${folderPath(allFolders, folderId)} · ${q.data?.total ?? 0} enregistrement(s)${subfolders.length ? ' (sous-dossiers compris)' : ''}` : sub} actions={<Link to="/record"><Button variant="primary"><Mic className="size-4" />Nouveau</Button></Link>} />
+      {folderId && (
+        <nav aria-label="Navigation dans les dossiers" className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+          <Link to={current?.parentId ? `/recordings?folderId=${current.parentId}` : '/folders'} className="rounded-md border border-line px-2.5 py-1 hover:bg-sunken">↑ {current?.parentId ? 'Dossier parent' : 'Tous les dossiers'}</Link>
+          {subfolders.map((f) => <Link key={f.id} to={`/recordings?folderId=${f.id}`} className="inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 hover:bg-sunken"><span className="size-2 rounded-full" style={{ background: f.color }} aria-hidden />{f.name}</Link>)}
+        </nav>
+      )}
       <div className="mb-4 max-w-sm"><Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Filtrer par titre ou tag…" aria-label="Filtrer" /></div>
       {q.isLoading ? <div className="space-y-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div> : q.data?.items.length === 0 ? (
         <EmptyState icon={mode === 'STUDY_SHEET' ? <GraduationCap /> : mode === 'SUMMARY' ? <BookOpen /> : <FileText />} title="Rien à afficher">{mode === 'all' ? 'Enregistrez ou importez un fichier pour commencer.' : 'Aucun enregistrement ne correspond à ce filtre.'}</EmptyState>

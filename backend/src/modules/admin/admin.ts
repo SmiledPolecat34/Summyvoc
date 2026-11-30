@@ -5,6 +5,7 @@ import type { Request } from 'express';
 import { conflict, forbidden, h, logger, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { hashPassword, requireAdmin, requireAuth } from '../auth/auth.js';
 import { deliverReport } from '../reports/reports.js';
+import { mailStatus, sendReportMail } from '../../shared/mailer.js';
 
 export const adminRouter = Router();
 /** Journal d'audit : qui (administrateur) a fait quoi sur quel compte. Jamais de mot de passe ni de contenu. */
@@ -131,6 +132,25 @@ adminRouter.get(
   h(async (_req, res) => {
     const reports = await prisma.report.findMany({ orderBy: { createdAt: 'desc' }, take: 100, include: { user: { select: { name: true, email: true } } } });
     res.json({ reports });
+  }),
+);
+
+/** État de l'envoi d'e-mails (jamais la clé API) : sert à guider la configuration. */
+adminRouter.get('/email', h(async (_req, res) => { res.json(mailStatus()); }));
+
+/** Envoie un e-mail de test vers l'adresse configurée pour vérifier de bout en bout. */
+adminRouter.post(
+  '/email/test',
+  h(async (req, res) => {
+    const when = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
+    const r = await sendReportMail({
+      subject: '[Summyvoc] E-mail de test',
+      text: `Si vous lisez ce message, l'envoi d'e-mails de Summyvoc fonctionne.
+Envoyé le ${when} (Paris).`,
+      html: `<p style="font-family:system-ui,sans-serif">Si vous lisez ce message, l’envoi d’e-mails de <b>Summyvoc</b> fonctionne.</p><p style="color:#6b6560">Envoyé le ${when} (Paris).</p>`,
+    });
+    audit(req, 'email.test', r.ok ? 'ok' : 'failed');
+    res.json(r.ok ? { ok: true } : { ok: false, error: r.error, notConfigured: Boolean(r.notConfigured) });
   }),
 );
 

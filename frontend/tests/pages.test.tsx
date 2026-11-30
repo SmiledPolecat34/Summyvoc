@@ -12,7 +12,9 @@ import { useAuth } from '../src/hooks/core';
 import { USER, ADMIN, apiError, mockApi, noContent, renderPage, type Handler } from './harness';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-beforeEach(() => { vi.spyOn(window, 'confirm').mockReturnValue(true); });
+// Les confirmations sont de vraies boîtes de dialogue (plus de window.confirm) : window.confirm ne doit plus jamais être appelé.
+const nativeConfirm = vi.fn(() => true);
+beforeEach(() => { nativeConfirm.mockClear(); vi.spyOn(window, 'confirm').mockImplementation(nativeConfirm); });
 
 const WhoAmI = () => { const { me, loading } = useAuth(); return <span data-testid="who">{loading ? 'chargement' : me ? me.user.name : 'anonyme'}</span>; };
 
@@ -158,16 +160,19 @@ describe('paramètres : changement de mot de passe', () => {
     await waitFor(() => expect(screen.getByTestId('who')).toHaveTextContent('anonyme'));
   });
 
-  it('« se déconnecter partout » demande confirmation puis ferme toutes les sessions', async () => {
+  it('« se déconnecter partout » ouvre une boîte de confirmation, puis ferme toutes les sessions', async () => {
     const calls = mockApi({ 'GET /auth/me': USER, 'POST /auth/logout-all': noContent() });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     renderPage(<SettingsPage />);
-    const b = await screen.findByRole('button', { name: 'Se déconnecter partout' });
-    await userEvent.click(b);
+    await userEvent.click(await screen.findByRole('button', { name: 'Se déconnecter partout' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Se déconnecter partout ?' });
+    expect(dialog).toHaveTextContent('toutes vos sessions'.replace('toutes', 'Toutes'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(screen.queryByRole('dialog', { name: 'Se déconnecter partout ?' })).toBeNull();
     expect(calls.some((c) => c.path === '/auth/logout-all')).toBe(false); // refus de la confirmation
-    await userEvent.click(b);
+    await userEvent.click(screen.getByRole('button', { name: 'Se déconnecter partout' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Se déconnecter partout ?' })).getByRole('button', { name: 'Se déconnecter partout' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/auth/logout-all')).toBe(true));
-    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(nativeConfirm).not.toHaveBeenCalled();
   });
 });
 
@@ -266,9 +271,8 @@ describe('stockage', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Stockage plein');
   });
 
-  it('supprime la sélection après confirmation (et seulement elle) ; rien si l’on annule', async () => {
+  it('supprime la sélection après confirmation détaillée (et seulement elle) ; rien si l’on annule', async () => {
     const calls = mockApi({ 'GET /auth/me': USER, 'GET /storage': data(MB), 'POST /storage/recordings/delete': { deleted: 2 } });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     renderPage(<StoragePage />);
     await screen.findByText('Gros cours');
     const del = screen.getByRole('button', { name: 'Supprimer' });
@@ -276,11 +280,48 @@ describe('stockage', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Sélectionner Gros cours' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Sélectionner Échoué' }));
     await userEvent.click(screen.getByRole('button', { name: /Supprimer \(2\)/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Supprimer 2 enregistrements ?' });
+    expect(dialog).toHaveTextContent('irréversible');
+    expect(dialog).toHaveTextContent('Gros cours'); // la liste de ce qui va être supprimé
+    expect(dialog).toHaveTextContent('Échoué');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
     expect(calls.some((c) => c.path === '/storage/recordings/delete')).toBe(false); // confirmation refusée
     await userEvent.click(screen.getByRole('button', { name: /Supprimer \(2\)/ }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Supprimer définitivement' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/storage/recordings/delete')).toBe(true));
     expect(calls.find((c) => c.path === '/storage/recordings/delete')!.body).toEqual({ ids: ['r1', 'r3'] });
-    expect(confirm.mock.calls[1]![0]).toContain('irréversible');
+    expect(nativeConfirm).not.toHaveBeenCalled();
+  });
+
+  it('le bouton « Tout sélectionner » coche tout ; tout supprimer exige de taper SUPPRIMER', async () => {
+    const calls = mockApi({ 'GET /auth/me': USER, 'GET /storage': data(MB), 'POST /storage/recordings/delete': { deleted: 3 } });
+    renderPage(<StoragePage />);
+    await screen.findByText('Gros cours');
+    await userEvent.click(screen.getByRole('button', { name: 'Tout sélectionner (3)' }));
+    expect(screen.getByRole('button', { name: /Supprimer \(3\)/ })).toBeEnabled();
+    expect(screen.getByText(/3 sélectionnés/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tout désélectionner' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: /Supprimer \(3\)/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Supprimer TOUS vos enregistrements ?' });
+    const confirmBtn = within(dialog).getByRole('button', { name: 'Supprimer définitivement' });
+    expect(confirmBtn).toBeDisabled(); // garde-fou : il faut recopier le mot
+    await userEvent.type(within(dialog).getByLabelText('Tapez SUPPRIMER pour confirmer'), 'supprim');
+    expect(confirmBtn).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText('Tapez SUPPRIMER pour confirmer'), 'er');
+    expect(confirmBtn).toBeEnabled();
+    await userEvent.click(confirmBtn);
+    await waitFor(() => expect(calls.find((c) => c.path === '/storage/recordings/delete')?.body).toEqual({ ids: expect.arrayContaining(['r1', 'r3']) }));
+    // « Tout désélectionner » remet tout à zéro
+  });
+
+  it('« Tout désélectionner » vide la sélection', async () => {
+    mockApi({ 'GET /auth/me': USER, 'GET /storage': data(MB) });
+    renderPage(<StoragePage />);
+    await screen.findByText('Gros cours');
+    await userEvent.click(screen.getByRole('button', { name: 'Tout sélectionner (3)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tout désélectionner' }));
+    expect(screen.getByRole('button', { name: 'Supprimer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Tout sélectionner (3)' })).toBeInTheDocument();
   });
 
   it('« tout sélectionner » et les boutons de nettoyage reflètent le contenu réel', async () => {
@@ -291,6 +332,9 @@ describe('stockage', () => {
     expect(screen.getByRole('button', { name: /Supprimer \(3\)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Vider les quiz/ })).toBeDisabled(); // 0 octet à libérer
     await userEvent.click(screen.getByRole('button', { name: /Vider les chats/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Vider toutes vos conversations ?' });
+    expect(dialog).toHaveTextContent('irréversible');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Supprimer définitivement' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/storage/purge')?.body).toEqual({ what: 'chats' }));
   });
 });
