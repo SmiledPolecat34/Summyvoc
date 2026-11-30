@@ -13,8 +13,8 @@ Coût visé : **0 €/mois**. Les limites ci-dessous ont été relevées le 28/1
 ## 2. Groq
 
 1. Compte sur <https://console.groq.com> → *API Keys* → *Create API Key* → `GROQ_API_KEY`.
-2. Limites gratuites courantes (sources secondaires, **à vérifier** dans <https://console.groq.com/docs/rate-limits>) : Whisper ≈ 20 requêtes/min, 2 000 requêtes/jour, 7 200 s d’audio/heure et 28 800 s/jour. À 10 min par tranche, une heure d’audio consomme l’intégralité du quota horaire : **deux utilisateurs qui transcrivent en même temps se ralentiront** (les 429 sont gérés par backoff, pas contournés).
-3. **Plus de quota : rotation de clés.** Renseignez `GROQ_API_KEYS=gsk_aaa,gsk_bbb,gsk_ccc` : chaque clé a ses propres quotas côté Groq, l’app répartit les appels entre elles, passe à la suivante quand une est saturée (429) ou refusée (401) et affiche le quota total (limite × nombre de clés) dans le tableau de bord. Vérifiez que les conditions d’utilisation de Groq autorisent votre usage (plusieurs comptes gratuits peuvent être restreints) ; le plan payant reste l’option la plus sûre.
+2. Limites courantes (**à vérifier pour votre organisation** dans <https://console.groq.com/docs/rate-limits>) : Whisper ≈ 20 requêtes/min, 2 000 requêtes/jour, 7 200 s d’audio/heure et 28 800 s/jour. Une heure d’audio consomme 3 600 s, indépendamment du découpage ; plusieurs utilisateurs partagent ces limites. Les 429 sont gérés par une pause et une reprise automatique.
+3. **Rotation de clés.** Renseignez `GROQ_API_KEYS=gsk_aaa,gsk_bbb,gsk_ccc` pour répartir les appels et écarter une clé refusée. Les limites Groq s’appliquent à l’organisation : plusieurs clés d’une même organisation ne multiplient pas sa capacité. Le tableau additionne actuellement des estimations par clé ; son total peut donc surestimer le quota réellement disponible. Les réponses 429 du fournisseur restent prioritaires.
 4. Les modèles sont configurables (`GROQ_TRANSCRIPTION_MODEL`, `GROQ_GENERATION_MODEL`). Vérifiez leur disponibilité dans la console ; changez la variable si un modèle est retiré.
 
 ## 3. Notion (optionnel)
@@ -83,7 +83,7 @@ Protégez aussi la branche `main` (GitHub → *Settings* → *Branches* → règ
 | `SESSION_SECRET` | oui | ≥ 32 caractères (généré par Render) |
 | `ENCRYPTION_KEY` | oui | 64 caractères hexadécimaux (jetons OAuth) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | 1er démarrage | Création du premier administrateur |
-| `GROQ_API_KEYS` | non | Plusieurs clés Groq séparées par des virgules : rotation circulaire, bascule automatique si une clé est saturée ou refusée, quota total = somme des clés. S’ajoute à `GROQ_API_KEY` ; ne jamais committer ni partager les clés |
+| `GROQ_API_KEYS` | non | Plusieurs clés Groq séparées par des virgules : rotation circulaire et bascule automatique. Les clés d’une même organisation partagent son quota. S’ajoute à `GROQ_API_KEY` ; ne jamais committer ni partager les clés |
 | `GROQ_API_KEY` | pour l’IA | Sans elle, l’app démarre mais les traitements IA répondent 503 |
 | `GROQ_TRANSCRIPTION_MODEL` | non | défaut `whisper-large-v3-turbo` |
 | `GROQ_GENERATION_MODEL` | non | défaut `openai/gpt-oss-120b` |

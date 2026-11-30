@@ -15,7 +15,7 @@ function ModelRow({ m, margin }: { m: QuotaModel; margin: number }) {
         <Badge tone={m.role === 'primary' ? 'accent' : 'neutral'}>{m.role === 'primary' ? 'Principal' : 'Repli'}</Badge>
         {m.availableNow ? <Badge tone="ok">Disponible</Badge> : <Badge tone="warn">Saturé{m.limiting ? ` : ${m.limiting}` : ''}{m.nextAvailableAt ? ` · reprise ${fmtIn(m.nextAvailableAt)} (${fmtHour(m.nextAvailableAt)})` : ''}</Badge>}
       </div>
-      {(m.keyCount ?? 1) > 1 && <p className="mt-2 text-xs text-muted">Quota total : {m.keyCount} clés × la limite d’une clé (les barres ci-dessous additionnent toutes les clés).</p>}
+      {(m.keyCount ?? 1) > 1 && <p className="mt-2 text-xs text-muted">Capacité estimée sur {m.keyCount} clés. Les barres additionnent les limites par clé ; si les clés appartiennent à la même organisation Groq, leur quota est partagé et ce total surestime la capacité réelle.</p>}
       <ul className="mt-3 space-y-2.5">
         {m.windows.map((w) => {
           const pct = Math.min(100, (w.used / Math.max(1, w.limit)) * 100);
@@ -76,7 +76,7 @@ export function QuotaPanel() {
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted">
-        Quotas partagés par tous les utilisateurs{(d.keys?.count ?? 1) > 1 ? ` — rotation sur ${d.keys!.count} clés : le quota total est la somme des quotas de chaque clé` : ''}. Marge de sécurité : {Math.round(d.margin * 100)} % des limites (repère sur chaque barre). Audio découpé par {Math.round(d.segmentSeconds / 60)} min.
+        Quotas partagés par tous les utilisateurs{(d.keys?.count ?? 1) > 1 ? ` — rotation sur ${d.keys!.count} clés (plusieurs clés ne multiplient pas le quota d’une même organisation Groq)` : ''}. Marge de sécurité : {Math.round(d.margin * 100)} % des limites (repère sur chaque barre). Audio découpé par {Math.round(d.segmentSeconds / 60)} min.
         {' '}File : {d.queue.running} en traitement, {d.queue.queued} en attente, {d.queue.waitingQuota} en pause quota{d.queue.nextResumeAt ? ` (prochaine reprise ${fmtIn(d.queue.nextResumeAt)})` : ''}.
       </p>
       <section><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Transcription</h3><div className="grid gap-3 lg:grid-cols-2">{tr.map((m) => <ModelRow key={m.model} m={m} margin={d.margin} />)}</div></section>

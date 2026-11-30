@@ -1,10 +1,42 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildPrompt, cleanGlossary, cleanSegments } from '../src/modules/transcription/quality.js';
-import { planCuts } from '../src/modules/transcription/ffmpeg.js';
+import { extractAndSplit, planCuts, probeDuration } from '../src/modules/transcription/ffmpeg.js';
 import { drainQueue, fetchLog, H, installNetworkStubs, login, makeMedia, makeUser, prisma, resetDb } from './helpers.js';
 
 describe('planCuts : coupe aux pauses', () => {
+  it('repère une vraie pause pendant l’extraction et réutilise les morceaux à la reprise', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sv-silence-'));
+    try {
+      const input = join(dir, 'source.wav');
+      const bin = (createRequire(import.meta.url)('@ffmpeg-installer/ffmpeg') as { path: string }).path;
+      execFileSync(bin, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=270', '-af', "volume=0:enable='between(t,220,230)'", input]);
+      const steps: string[] = [];
+      const parts = await extractAndSplit(input, join(dir, 'parts'), async (step) => { steps.push(step); });
+      expect(parts).toHaveLength(2);
+      expect(parts[1]!.offsetSec).toBeCloseTo(225, 0);
+      expect(await probeDuration(parts[0]!.path)).toBeCloseTo(225, 0);
+      expect(await probeDuration(parts[1]!.path)).toBeCloseTo(45, 0);
+      expect(steps).toHaveLength(2);
+      steps.length = 0;
+      expect(await extractAndSplit(input, join(dir, 'parts'), async (step) => { steps.push(step); })).toEqual(parts);
+      expect(steps).toEqual([]);
+      // A paused v2 job keeps its original boundaries, even if they differ from today's silence detection.
+      await writeFile(join(dir, 'parts', '.ready'), JSON.stringify({ v: 2, seg: 240, offsets: [0, 240] }));
+      const upgraded = await extractAndSplit(input, join(dir, 'parts'));
+      expect(upgraded[1]!.offsetSec).toBe(240);
+      expect(await probeDuration(upgraded[0]!.path)).toBeCloseTo(240, 0);
+      expect(await probeDuration(upgraded[1]!.path)).toBeCloseTo(30, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('sans pause : coupes régulières (comportement historique)', () => {
     expect(planCuts(660, [], 240)).toEqual([240, 480]);
     expect(planCuts(360, [], 240)).toEqual([240]);

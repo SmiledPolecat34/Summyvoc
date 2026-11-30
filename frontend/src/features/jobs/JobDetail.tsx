@@ -21,10 +21,19 @@ export const jobStep = (j: JobRow) => (j.result as { step?: string } | null | un
 
 const TERMINAL = ['COMPLETED', 'FAILED', 'CANCELED'];
 
-/** Estimated remaining time from the pace so far (clearly an estimate: not shown at the very start). */
+/** Étapes de préparation (sauvegarde, extraction du son, découpage) : lourdes, et la barre n'avance pas pendant ce temps. */
+export const isPreparing = (j: JobRow) => /^(Préparation|Sauvegarde)/.test((j.result as { step?: string } | null | undefined)?.step ?? '');
+
+/**
+ * Estimated remaining time from the pace so far (clearly an estimate: not shown at the very start).
+ * Pas d'estimation quand elle serait trompeuse : pendant la préparation (la barre est immobile alors que le temps passe), ni
+ * après une pause ou une erreur transitoire (le temps écoulé depuis la création inclut des heures d'attente du quota).
+ */
 function estimate(j: JobRow): string | null {
   if (j.status !== 'RUNNING' || j.progress < 8 || !j.createdAt) return null;
-  const elapsed = (Date.now() - new Date(j.createdAt).getTime()) / 1000;
+  if (isPreparing(j) || j.error) return null;
+  // Freeze the estimate between server updates: polling alone is not evidence of slower processing.
+  const elapsed = (new Date(j.updatedAt ?? j.createdAt).getTime() - new Date(j.createdAt).getTime()) / 1000;
   const left = (elapsed / j.progress) * (100 - j.progress);
   if (!Number.isFinite(left) || left < 5) return 'quelques secondes';
   return left < 90 ? `≈ ${Math.round(left)} s` : `≈ ${Math.round(left / 60)} min`;
@@ -82,6 +91,7 @@ function JobBody({ jobId }: { jobId: string }) {
         <p className="mt-1.5 text-xs text-muted">
           {done.totalPieces ? `Morceaux d’audio transcrits : ${done.donePieces ?? 0} sur ${done.totalPieces}. ` : ''}
           {eta ? `Temps restant estimé : ${eta}.` : ''}
+          {j.status === 'RUNNING' && isPreparing(j) ? 'Étape de préparation : elle peut durer plusieurs minutes pour un long enregistrement, surtout après un redémarrage du serveur. L’avancement global reste inchangé pendant cette étape ; les morceaux déjà transcrits sont conservés.' : ''}
         </p>
       </div>
 
