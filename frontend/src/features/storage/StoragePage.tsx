@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { HardDrive, Trash2 } from 'lucide-react';
+import { CheckSquare, HardDrive, Square, Trash2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { errMsg, fmtDate, fmtDuration, useToast } from '../../hooks/core';
 import { Badge, Button, EmptyState, PageHeader, Select, Skeleton } from '../../components/ui';
-import { fmtBytes, type StorageSummary } from './storage';
+import { useConfirm } from '../../components/Confirm';
+import { fmtBytes, type CloudSummary, type StorageSummary } from './storage';
 
 interface StorageRecording {
   id: string; title: string; source: string; status: string; durationSec: number; createdAt: string; folderName: string | null;
   transcriptBytes: number; documentBytes: number; flashcardBytes: number; totalBytes: number;
 }
-interface StorageData extends StorageSummary { recordings: StorageRecording[] }
+interface StorageData extends StorageSummary { recordings: StorageRecording[]; cloud?: CloudSummary }
 
 const PARTS: { key: keyof StorageSummary['breakdown']; label: string; color: string }[] = [
   { key: 'transcripts', label: 'Transcriptions', color: 'bg-accent' },
@@ -27,6 +28,7 @@ type Sort = 'size' | 'recent' | 'old';
 export default function StoragePage() {
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const q = useQuery({ queryKey: ['storage'], queryFn: () => api<StorageData>('/storage') });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<Sort>('size');
@@ -35,6 +37,14 @@ export default function StoragePage() {
   const del = useMutation({
     mutationFn: (ids: string[]) => api<{ deleted: number }>('/storage/recordings/delete', { body: { ids } }),
     onSuccess: (r) => { toast(`${r.deleted} enregistrement(s) supprimé(s)`, 'ok'); setSelected(new Set()); refresh(); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+  const release = useMutation({
+    mutationFn: (ids?: string[]) => api<{ released: number; skipped: number }>('/storage/cloud/release', { body: ids ? { ids } : {} }),
+    onSuccess: (r) => {
+      toast(r.released ? `${r.released} fichier(s) audio supprimé(s) du cloud${r.skipped ? ` · ${r.skipped} en cours de traitement conservé(s)` : ''}` : 'Rien à libérer : ces fichiers sont en cours de traitement', r.released ? 'ok' : 'error');
+      refresh();
+    },
     onError: (e) => toast(errMsg(e), 'error'),
   });
   const purge = useMutation({
@@ -55,12 +65,34 @@ export default function StoragePage() {
   const selectedBytes = list.filter((r) => selected.has(r.id)).reduce((a, r) => a + r.totalBytes, 0);
   const allSelected = list.length > 0 && list.every((r) => selected.has(r.id));
   const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const confirmDelete = (ids: string[], what: string) => { if (window.confirm(`Supprimer définitivement ${what} ? Cette action est irréversible.`)) del.mutate(ids); };
-  const confirmPurge = (w: 'quizzes' | 'chats' | 'versions', what: string) => { if (window.confirm(`${what} Cette action est irréversible.`)) purge.mutate(w); };
+  const confirmDelete = async (ids: string[]) => {
+    const chosen = list.filter((r) => ids.includes(r.id));
+    const everything = chosen.length === list.length && list.length > 1;
+    const ok = await confirm({
+      title: everything ? 'Supprimer TOUS vos enregistrements ?' : `Supprimer ${chosen.length} enregistrement${chosen.length > 1 ? 's' : ''} ?`,
+      message: <>Vous allez supprimer définitivement <b>{chosen.length} enregistrement{chosen.length > 1 ? 's' : ''}</b> ({fmtBytes(chosen.reduce((a, r) => a + r.totalBytes, 0))}) avec leurs transcriptions, comptes rendus, fiches, flashcards, quiz, conversations et exports. <b>Cette action est irréversible.</b></>,
+      items: chosen.map((r) => r.title),
+      confirmLabel: 'Supprimer définitivement',
+      ...(everything ? { requireText: 'SUPPRIMER' } : {}),
+    });
+    if (ok) del.mutate(ids);
+  };
+  const confirmRelease = async (items: { recordingId: string; title: string; bytes: number }[], all: boolean) => {
+    const ok = await confirm({
+      title: all ? 'Libérer tout le stockage cloud ?' : 'Supprimer ce fichier audio du cloud ?',
+      message: <>Vous allez supprimer du cloud <b>{items.length} fichier{items.length > 1 ? 's' : ''} audio</b> ({fmtBytes(items.reduce((a, i) => a + i.bytes, 0))}). Vos enregistrements et leurs transcriptions sont <b>conservés</b>, mais une transcription interrompue ne pourra reprendre qu’en renvoyant le fichier.</>,
+      items: items.map((i) => i.title),
+      confirmLabel: 'Supprimer du cloud',
+    });
+    if (ok) release.mutate(all ? undefined : items.map((i) => i.recordingId));
+  };
+  const confirmPurge = async (w: 'quizzes' | 'chats' | 'versions', title: string, message: string) => {
+    if (await confirm({ title, message: <>{message} <b>Cette action est irréversible.</b></>, confirmLabel: 'Supprimer définitivement' })) purge.mutate(w);
+  };
 
   return (
     <>
-      <PageHeader title="Stockage" sub="Espace utilisé par vos transcriptions, documents et révisions. L’audio n’est jamais conservé : il est supprimé après la transcription." />
+      <PageHeader title="Stockage" sub="Espace utilisé par vos transcriptions, documents et révisions. L’audio n’est jamais conservé : il est supprimé dès que la transcription est terminée." />
       {q.isLoading || !d ? <Skeleton className="h-40 w-full" /> : (
         <>
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Utilisation du stockage">
@@ -88,23 +120,76 @@ export default function StoragePage() {
             {pct >= 80 && <p role="status" className={`mt-4 rounded-lg border p-3 text-sm ${pct >= 95 ? 'border-danger/40 bg-danger/5 text-danger' : 'border-warn/40 bg-warn/5 text-warn'}`}>{pct >= 100 ? 'Stockage plein : vous ne pouvez plus créer d’enregistrement tant que vous n’avez pas libéré de la place.' : 'Le stockage se remplit. Supprimez des enregistrements ou videz des éléments ci-dessous.'}</p>}
           </section>
 
+          {d.cloud?.enabled && (() => {
+            const c = d.cloud;
+            const cpct = Math.min(100, (c.usedBytes / Math.max(1, c.limitBytes)) * 100);
+            const freeable = c.items.filter((i) => !i.busy);
+            return (
+              <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Stockage cloud">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold">Stockage cloud (audio en attente)</h2>
+                    <p className="mt-1 max-w-xl text-sm text-muted">Votre audio est mis à l’abri dans le cloud pendant sa transcription, puis <b>supprimé automatiquement dès qu’elle est terminée</b>. Seuls restent ici les fichiers dont le traitement n’a pas abouti.</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xl font-semibold tabular-nums">{fmtBytes(c.usedBytes)}</p>
+                    <p className="text-sm text-muted">sur {fmtBytes(c.limitBytes)}</p>
+                  </div>
+                </div>
+                <div role="progressbar" aria-valuenow={Math.round(cpct)} aria-valuemin={0} aria-valuemax={100} aria-label="Stockage cloud utilisé" className="mt-4 h-3 overflow-hidden rounded-full bg-sunken">
+                  <div className={cpct >= 95 ? 'h-full bg-danger' : cpct >= 80 ? 'h-full bg-warn' : 'h-full bg-accent'} style={{ width: `${cpct}%` }} />
+                </div>
+                {cpct >= 80 && (
+                  <p role="status" className={`mt-4 rounded-lg border p-3 text-sm ${cpct >= 100 ? 'border-danger/40 bg-danger/5 text-danger' : 'border-warn/40 bg-warn/5 text-warn'}`}>
+                    {cpct >= 100 ? 'Limite atteinte : vos nouveaux imports sont bloqués tant que vous n’avez pas supprimé ces fichiers du cloud.' : 'Vous approchez de la limite : supprimez les fichiers dont vous n’avez plus besoin, sinon vos nouveaux imports seront bloqués.'}
+                  </p>
+                )}
+                {c.serviceUsedPct >= 80 && <p role="status" className="mt-3 text-xs text-muted">Le stockage audio partagé du service est rempli à {c.serviceUsedPct} % : libérer vos fichiers aide tout le monde.</p>}
+                {c.items.length === 0 ? (
+                  <p className="mt-4 text-sm text-muted">Aucun fichier audio en attente : tout est supprimé du cloud.</p>
+                ) : (
+                  <>
+                    <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
+                      {c.items.map((i) => (
+                        <li key={i.recordingId} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+                          <span className="min-w-0 flex-1">
+                            <Link to={`/recordings/${i.recordingId}`} className="block truncate font-medium hover:underline">{i.title}</Link>
+                            <span className="text-xs text-muted">{i.busy ? 'Traitement en cours : supprimé automatiquement à la fin' : i.awaitingFile ? 'En attente du fichier audio' : i.status === 'FAILED' ? 'Échec de la transcription' : 'Non terminé'}</span>
+                          </span>
+                          <span className="tabular-nums text-muted">{fmtBytes(i.bytes)}</span>
+                          <Button size="sm" disabled={i.busy || release.isPending} onClick={() => void confirmRelease([i], false)}><Trash2 className="size-4" />Supprimer</Button>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-3">
+                      <Button size="sm" variant="primary" disabled={freeable.length === 0} loading={release.isPending} onClick={() => void confirmRelease(freeable, true)}>Tout libérer ({fmtBytes(freeable.reduce((a, i) => a + i.bytes, 0))})</Button>
+                    </div>
+                  </>
+                )}
+              </section>
+            );
+          })()}
+
           <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Libérer de l’espace">
             <h2 className="text-sm font-semibold">Libérer de l’espace sans supprimer d’enregistrement</h2>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('versions', 'Supprimer l’historique des anciennes versions de vos documents (la version actuelle est conservée) ?')}>Supprimer l’historique des versions</Button>
-              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('quizzes', `Supprimer tous vos quiz et résultats (${fmtBytes(d.breakdown.quizzes)}) ?`)} disabled={d.breakdown.quizzes === 0}>Vider les quiz ({fmtBytes(d.breakdown.quizzes)})</Button>
-              <Button size="sm" loading={purge.isPending} onClick={() => confirmPurge('chats', `Supprimer toutes vos conversations de chat (${fmtBytes(d.breakdown.chats)}) ?`)} disabled={d.breakdown.chats === 0}>Vider les chats ({fmtBytes(d.breakdown.chats)})</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('versions', 'Supprimer l’historique des versions ?', 'Les anciennes versions de vos comptes rendus et fiches seront supprimées. La version actuelle de chaque document est conservée.')}>Supprimer l’historique des versions</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('quizzes', 'Vider tous vos quiz ?', `Tous vos quiz et leurs résultats (${fmtBytes(d.breakdown.quizzes)}) seront supprimés. Vos enregistrements ne sont pas touchés.`)} disabled={d.breakdown.quizzes === 0}>Vider les quiz ({fmtBytes(d.breakdown.quizzes)})</Button>
+              <Button size="sm" loading={purge.isPending} onClick={() => void confirmPurge('chats', 'Vider toutes vos conversations ?', `Toutes vos conversations de chat IA (${fmtBytes(d.breakdown.chats)}) seront supprimées. Vos enregistrements ne sont pas touchés.`)} disabled={d.breakdown.chats === 0}>Vider les chats ({fmtBytes(d.breakdown.chats)})</Button>
             </div>
           </section>
 
           <section className="mt-6" aria-label="Enregistrements">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold">Enregistrements ({list.length})</h2>
+              <h2 className="text-sm font-semibold">Enregistrements ({list.length}){selected.size > 0 && <span className="ml-2 font-normal text-muted">{selected.size} sélectionné{selected.size > 1 ? 's' : ''} · {fmtBytes(selectedBytes)}</span>}</h2>
               <div className="flex items-center gap-2">
                 <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Trier" className="w-44">
                   <option value="size">Plus volumineux d’abord</option><option value="recent">Plus récents d’abord</option><option value="old">Plus anciens d’abord</option>
                 </Select>
-                <Button size="sm" variant="primary" disabled={selected.size === 0} loading={del.isPending} onClick={() => confirmDelete([...selected], `${selected.size} enregistrement(s) (${fmtBytes(selectedBytes)})`)}>
+                <Button size="sm" disabled={list.length === 0} onClick={() => setSelected(allSelected ? new Set() : new Set(list.map((r) => r.id)))} aria-pressed={allSelected}>
+                  {allSelected ? <Square className="size-4" /> : <CheckSquare className="size-4" />}{allSelected ? 'Tout désélectionner' : `Tout sélectionner (${list.length})`}
+                </Button>
+                <Button size="sm" variant="primary" disabled={selected.size === 0} loading={del.isPending} onClick={() => void confirmDelete([...selected])}>
                   <Trash2 className="size-4" />Supprimer{selected.size ? ` (${selected.size})` : ''}
                 </Button>
               </div>

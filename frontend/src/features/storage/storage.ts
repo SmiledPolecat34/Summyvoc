@@ -3,6 +3,12 @@ export interface StorageSummary {
   breakdown: { transcripts: number; documents: number; flashcards: number; quizzes: number; chats: number; other: number };
 }
 
+/** Audio conservé dans le stockage cloud (R2) le temps du traitement ; absent (`enabled: false`) si le service n'est pas configuré. */
+export interface CloudItem { recordingId: string; title: string; status: string; bytes: number; awaitingFile: boolean; busy: boolean }
+export type CloudSummary =
+  | { enabled: false }
+  | { enabled: true; usedBytes: number; limitBytes: number; serviceUsedPct: number; items: CloudItem[] };
+
 /** Taille lisible en français (1 Ko = 1024 o). */
 export function fmtBytes(n: number): string {
   if (n < 1024) return `${Math.round(n)} o`;

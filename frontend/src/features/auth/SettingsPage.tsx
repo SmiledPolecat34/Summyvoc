@@ -6,11 +6,13 @@ import { api } from '../../services/api';
 import { errMsg, useAuth, useTheme, useToast } from '../../hooks/core';
 import { Check, X } from 'lucide-react';
 import { Button, Dialog, Field, PageHeader, Select, PasswordInput } from '../../components/ui';
+import { useConfirm } from '../../components/Confirm';
 
 export default function SettingsPage() {
   const { me, refresh, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
+  const confirm = useConfirm();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
@@ -70,7 +72,7 @@ export default function SettingsPage() {
         </form>
         <div className="mt-5 border-t border-line pt-4">
           <p className="mb-2 text-sm text-muted">Un appareil perdu ou une session oubliée ? Fermez toutes vos sessions : vous devrez vous reconnecter partout, y compris ici.</p>
-          <Button size="sm" loading={logoutAll.isPending} onClick={() => window.confirm('Vous déconnecter de tous vos appareils ?') && logoutAll.mutate()}>Se déconnecter partout</Button>
+          <Button size="sm" loading={logoutAll.isPending} onClick={async () => { if (await confirm({ title: 'Se déconnecter partout ?', message: 'Toutes vos sessions seront fermées, y compris celle-ci. Vous devrez vous reconnecter sur chaque appareil.', confirmLabel: 'Se déconnecter partout', tone: 'neutral' })) logoutAll.mutate(); }}>Se déconnecter partout</Button>
         </div>
       </section>
 

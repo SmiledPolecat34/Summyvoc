@@ -89,3 +89,48 @@ describe('signalements', () => {
     expect(r.status).toBe(401);
   });
 });
+
+describe('service e-mail : état et test d’envoi (administrateur)', () => {
+  it('l’état indique la configuration, masque le destinataire et ne révèle jamais la clé API', async () => {
+    const r = await admin.get('/api/admin/email');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ configured: true, hasKey: true, hasRecipient: true, usesTestSender: true });
+    expect(r.body.to).toMatch(/^p•+@example\.test$/);
+    const text = JSON.stringify(r.body);
+    expect(text).not.toContain(OWNER);
+    expect(text).not.toMatch(/re_[A-Za-z0-9]{8,}/);
+  });
+
+  it('« envoyer un test » part vers l’adresse configurée, sans reply-to, et le dit', async () => {
+    mode = 'ok';
+    const before = mails().length;
+    const r = await post(admin, '/api/admin/email/test');
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ ok: true });
+    const sent = mails().slice(before);
+    expect(sent).toHaveLength(1);
+    const mail = sent[0]!.body as { to: string[]; subject: string; reply_to?: string };
+    expect(mail.to).toEqual([OWNER]);
+    expect(mail.subject).toContain('test');
+    expect(mail.reply_to).toBeUndefined();
+  });
+
+  it('un refus du fournisseur est expliqué (domaine non vérifié…) au lieu d’un faux succès', async () => {
+    mode = 'fail';
+    const r = await post(admin, '/api/admin/email/test');
+    expect(r.status).toBe(200);
+    expect(r.body.ok).toBe(false);
+    expect(r.body.error).toContain('422');
+    expect(r.body.error).toContain('domain');
+    mode = 'ok';
+  });
+
+  it('réservé aux administrateurs et protégé contre le CSRF', async () => {
+    expect((await alice.get('/api/admin/email')).status).toBe(403);
+    expect((await post(alice, '/api/admin/email/test')).status).toBe(403);
+    const anon = request(app);
+    expect((await anon.get('/api/admin/email')).status).toBe(401);
+    expect((await admin.post('/api/admin/email/test')).status).toBe(403); // sans l'en-tête anti-CSRF
+    expect(H['X-Requested-With']).toBe('summyvoc');
+  });
+});

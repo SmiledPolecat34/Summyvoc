@@ -119,6 +119,35 @@ describe('reprise des traitements', () => {
     expect((await alice.get(`/api/recordings/${rec.id}`)).body.recording.status).toBe('COMPLETED');
   });
 
+  it('réimporter le même fichier garde les morceaux déjà transcrits et reprend sans autre action', async () => {
+    const wav = readFileSync(makeMedia('wav', 2));
+    const userId = (await prisma.user.findFirstOrThrow({ where: { email: 'alice@test.io' } })).id;
+    const rec = await prisma.recording.create({ data: { userId, title: 'Reprise après veille', status: 'FAILED', metadata: { error: 'perdu', needsReimport: true } } });
+    await prisma.transcriptSegment.create({ data: { recordingId: rec.id, position: 0, startSec: 0, endSec: 1, text: 'déjà transcrit', searchText: 'deja transcrit' } });
+    await prisma.processingJob.create({ data: { userId, recordingId: rec.id, type: 'TRANSCRIBE', status: 'FAILED', payload: { sourcePath: '/inexistant/source.wav' }, result: { donePieces: 1, totalSec: 2, srcBytes: wav.length } } });
+    const re = await alice.post(`/api/recordings/${rec.id}/reimport`).set(H).attach('file', wav, 'a.wav');
+    expect(re.status).toBe(202);
+    expect(re.body.resumed).toBe(true);
+    await drainQueue();
+    expect((await alice.get(`/api/recordings/${rec.id}`)).body.recording.status).toBe('COMPLETED');
+    const texts = (await alice.get(`/api/recordings/${rec.id}/transcript`)).body.segments.map((s: { text: string }) => s.text);
+    expect(texts).toContain('déjà transcrit');
+  });
+
+  it('un fichier différent de celui qui a été perdu repart de zéro (jamais de mélange de sources)', async () => {
+    const wav = readFileSync(makeMedia('wav', 2));
+    const userId = (await prisma.user.findFirstOrThrow({ where: { email: 'alice@test.io' } })).id;
+    const rec = await prisma.recording.create({ data: { userId, title: 'Autre fichier', status: 'FAILED', metadata: { error: 'perdu', needsReimport: true } } });
+    await prisma.transcriptSegment.create({ data: { recordingId: rec.id, position: 0, startSec: 0, endSec: 1, text: 'ancien texte', searchText: 'ancien texte' } });
+    await prisma.processingJob.create({ data: { userId, recordingId: rec.id, type: 'TRANSCRIBE', status: 'FAILED', payload: { sourcePath: '/inexistant/source.wav' }, result: { donePieces: 1, totalSec: 600, srcBytes: wav.length + 1234 } } });
+    const re = await alice.post(`/api/recordings/${rec.id}/reimport`).set(H).attach('file', wav, 'a.wav');
+    expect(re.status).toBe(202);
+    expect(re.body.resumed).toBe(false);
+    await drainQueue();
+    const texts = (await alice.get(`/api/recordings/${rec.id}/transcript`)).body.segments.map((s: { text: string }) => s.text);
+    expect(texts).not.toContain('ancien texte');
+  });
+
   it('reprend après erreur 429 avec backoff puis réussit', async () => {
     let calls = 0;
     addResponder((url) => {

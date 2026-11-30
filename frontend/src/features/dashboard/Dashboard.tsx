@@ -70,7 +70,7 @@ export default function Dashboard() {
                       <span className="min-w-0 flex-1 truncate font-medium">{r.title}</span>
                       <span className="hidden text-xs text-muted sm:inline">{r.source === 'DOCUMENT' ? 'PDF' : fmtDuration(r.durationSec)}</span>
                       <span className="text-xs text-muted">{fmtDate(r.createdAt)}</span>
-                      <StatusBadge status={r.status} />
+                      <StatusBadge status={r.status} awaitingFile={Boolean(r.metadata?.needsReimport)} />
                     </Link>
                   </li>
                 ))}

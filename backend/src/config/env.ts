@@ -48,6 +48,19 @@ const schema = z.object({
   DEFAULT_DAILY_LLM_REQUESTS: z.coerce.number().int().default(200),
   DEFAULT_STORAGE_MB: z.coerce.number().int().min(1).default(100),
   TMP_DIR: z.string().optional(),
+  /** URL publique du service (renseignée automatiquement par Render) : sert à empêcher la mise en veille pendant un traitement. */
+  RENDER_EXTERNAL_URL: z.string().url().optional(),
+  /** Stockage durable de l'audio en cours de traitement (Cloudflare R2). Facultatif : sans ces variables, disque local seul. */
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_ACCESS_KEY_ID: z.string().optional(),
+  R2_SECRET_ACCESS_KEY: z.string().optional(),
+  R2_BUCKET: z.string().optional(),
+  /** Remplace l'adresse déduite de R2_ACCOUNT_ID (autre service compatible S3, MinIO en local...). */
+  R2_ENDPOINT: z.string().url().optional(),
+  /** Audio en attente dans R2 par utilisateur : au-delà, ses nouveaux imports sont bloqués jusqu'à ce qu'il libère de la place. */
+  R2_USER_LIMIT_MB: z.coerce.number().int().min(1).default(500),
+  /** Plafond du bucket entier (palier gratuit de R2 : 10 Go) : au-delà, les nouveaux imports de tous sont refusés pour éviter un surcoût. */
+  R2_TOTAL_LIMIT_MB: z.coerce.number().int().min(1).default(9000),
 });
 
 const parsed = schema.safeParse(process.env);

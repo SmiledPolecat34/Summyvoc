@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN, CSRF, importAndWait, login, newUser, pdfUpload, wavUpload } from './helpers';
+import { ADMIN, CSRF, acceptConfirm, cancelConfirm, importAndWait, login, newUser, pdfUpload, wavUpload } from './helpers';
 
 test.describe('stockage', () => {
   test('barre du menu et page Stockage affichent les mêmes chiffres ; supprimer libère de la place', async ({ browser }) => {
@@ -16,8 +16,9 @@ test.describe('stockage', () => {
     expect(usedBefore).toBeGreaterThan(0);
 
     await u.page.getByRole('checkbox', { name: 'Sélectionner Cours A' }).check();
-    u.page.once('dialog', (d) => { expect(d.message()).toContain('irréversible'); void d.accept(); });
     await u.page.getByRole('button', { name: /Supprimer \(1\)/ }).click();
+    await expect(u.page.getByRole('dialog', { name: 'Supprimer 1 enregistrement ?' })).toContainText('irréversible');
+    await acceptConfirm(u.page, 'Supprimer 1 enregistrement ?');
     await expect(u.page.getByText('1 enregistrement(s) supprimé(s)')).toBeVisible();
     await expect(u.page.getByRole('row')).toHaveCount(2);
     const usedAfter = (await (await u.page.request.get('/api/storage/summary')).json()).usedBytes as number;
@@ -26,13 +27,31 @@ test.describe('stockage', () => {
     await u.ctx.close();
   });
 
+  test('« Tout sélectionner » puis tout supprimer : il faut taper SUPPRIMER', async ({ browser }) => {
+    const u = await newUser(browser, 'Tout');
+    await importAndWait(u.page, wavUpload('t1.wav'), 'Premier');
+    await importAndWait(u.page, wavUpload('t2.wav'), 'Second');
+    await u.page.goto('/storage');
+    await u.page.getByRole('button', { name: /^Tout sélectionner \(2\)/ }).click();
+    await expect(u.page.getByText('2 sélectionnés')).toBeVisible();
+    await u.page.getByRole('button', { name: /Supprimer \(2\)/ }).click();
+    const dialog = u.page.getByRole('dialog', { name: 'Supprimer TOUS vos enregistrements ?' });
+    await expect(dialog).toContainText('irréversible');
+    await expect(dialog).toContainText('Premier');
+    await expect(dialog.locator('button[type="submit"]')).toBeDisabled(); // garde-fou
+    await acceptConfirm(u.page, 'Supprimer TOUS vos enregistrements ?', { type: 'supprimer' });
+    await expect(u.page.getByText('2 enregistrement(s) supprimé(s)')).toBeVisible();
+    expect((await (await u.page.request.get('/api/recordings')).json()).total).toBe(0);
+    await u.ctx.close();
+  });
+
   test('refuser la confirmation ne supprime rien', async ({ browser }) => {
     const u = await newUser(browser, 'Garde');
     await importAndWait(u.page, wavUpload('garde.wav'), 'À garder');
     await u.page.goto('/storage');
     await u.page.getByRole('checkbox', { name: 'Sélectionner À garder' }).check();
-    u.page.once('dialog', (d) => void d.dismiss());
     await u.page.getByRole('button', { name: /Supprimer \(1\)/ }).click();
+    await cancelConfirm(u.page, 'Supprimer 1 enregistrement ?');
     await expect(u.page.getByRole('row')).toHaveCount(2);
     expect((await (await u.page.request.get('/api/recordings')).json()).total).toBe(1);
     await u.ctx.close();

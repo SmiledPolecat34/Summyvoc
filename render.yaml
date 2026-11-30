@@ -42,6 +42,14 @@ services:
         sync: false
       - key: NOTION_CLIENT_SECRET
         sync: false
+      - key: R2_ACCOUNT_ID       # stockage durable de l'audio (Cloudflare R2) : voir docs/stockage-r2.md
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
       - key: MAX_UPLOAD_SIZE_MB
         value: "100"
       - key: MAX_CONCURRENT_JOBS

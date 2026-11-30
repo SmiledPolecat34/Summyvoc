@@ -12,6 +12,7 @@ import { NotionImportPanel } from '../integrations/NotionImportPanel';
 import type { Folder } from '../../services/types';
 import { errMsg } from '../../hooks/core';
 import { Button, Field, PageHeader, Progress, Select } from '../../components/ui';
+import { flatFolders, folderLabel } from '../dashboard/folderTree';
 
 interface Item { id: number; file: File; pct: number; state: 'wait' | 'up' | 'done' | 'error'; error?: string; note?: string; recordingId?: string; fatal?: boolean }
 const fmtSize = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2).replace('.', ',')} Go` : `${(b / 1048576).toFixed(1).replace('.', ',')} Mo`);
@@ -86,7 +87,7 @@ export default function ImportPage() {
       </div>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <Field label="Langue du contenu"><Select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy}><option value="">Détection automatique</option><option value="fr">Français</option><option value="en">Anglais</option><option value="es">Espagnol</option><option value="de">Allemand</option><option value="it">Italien</option></Select></Field>
-        <Field label="Dossier de destination"><Select value={folderId} onChange={(e) => setFolderId(e.target.value)} disabled={busy}><option value="">Aucun</option>{folders.data?.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</Select></Field>
+        <Field label="Dossier de destination"><Select value={folderId} onChange={(e) => setFolderId(e.target.value)} disabled={busy}><option value="">Aucun</option>{flatFolders(folders.data?.folders ?? []).map((f) => <option key={f.id} value={f.id}>{folderLabel(f)}</option>)}</Select></Field>
       </div>
       <TranscriptionOptions {...tOpts} disabled={busy} />
       {items.filter((i) => i.state === 'error' && !i.fatal).length > 1 && (

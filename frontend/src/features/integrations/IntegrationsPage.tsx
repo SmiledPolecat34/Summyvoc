@@ -6,6 +6,7 @@ import { ExternalLink, Plug } from 'lucide-react';
 import { api } from '../../services/api';
 import { errMsg, useAuth, useToast } from '../../hooks/core';
 import { Badge, Button, Input, PageHeader, Select, Skeleton } from '../../components/ui';
+import { useConfirm } from '../../components/Confirm';
 
 interface Integ { provider: string; workspaceName: string | null; status: string; config: { destinationId?: string; destinationType?: 'page' | 'database'; destinationTitle?: string; autoExport?: boolean } }
 interface Dest { id: string; type: 'page' | 'database'; title: string }
@@ -13,6 +14,7 @@ interface Dest { id: string; type: 'page' | 'database'; title: string }
 export default function IntegrationsPage() {
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const [sp, setSp] = useSearchParams();
   const q = useQuery({ queryKey: ['integrations'], queryFn: () => api<{ integrations: Integ[]; available: { notion: { configured: boolean; redirectUri?: string } } }>('/integrations') });
   const notion = q.data?.integrations.find((i) => i.provider === 'notion');
@@ -85,7 +87,7 @@ export default function IntegrationsPage() {
                   {dests.data?.destinations.length === 0 && <p className="mt-2 text-xs text-muted">Aucun résultat. Dans Notion : « ••• → Connexions → Ajouter » sur la page voulue pour la partager avec Summyvoc.</p>}
                 </div>
                 <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={Boolean(notion.config.autoExport)} disabled={!notion.config.destinationId} onChange={(e) => config.mutate({ autoExport: e.target.checked })} /><span>Exporter automatiquement les comptes rendus et fiches dès leur génération<span className="block text-xs text-muted">Les pages existantes sont mises à jour, jamais dupliquées.</span></span></label>
-                <Button variant="danger" size="sm" onClick={() => window.confirm('Déconnecter Notion ? Les liens vers les pages déjà créées seront oubliés (les pages restent dans Notion).') && disconnect.mutate()}>Déconnecter Notion</Button>
+                <Button variant="danger" size="sm" onClick={async () => { if (await confirm({ title: 'Déconnecter Notion ?', message: 'Les liens vers les pages déjà créées seront oubliés. Les pages restent dans Notion, rien n’y est supprimé.', confirmLabel: 'Déconnecter' })) disconnect.mutate(); }}>Déconnecter Notion</Button>
               </div>
             )}
           </section>

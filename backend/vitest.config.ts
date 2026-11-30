@@ -33,6 +33,8 @@ export default defineConfig({
       GROQ_TRANSCRIPTION_FALLBACKS: 'whisper-large-v3',
       MAX_CONCURRENT_JOBS: '2',
       TMP_DIR: `${PG_DIR}/tmp`,
+      R2_USER_LIMIT_MB: '1',
+      R2_TOTAL_LIMIT_MB: '5',
     },
   },
 });

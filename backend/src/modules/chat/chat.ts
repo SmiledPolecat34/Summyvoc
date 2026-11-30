@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { Router } from 'express';
-import { chatSendSchema, formatPosition } from '@summyvoc/shared';
+import { CHAT_MAX_SOURCES, chatSendSchema, formatPosition } from '@summyvoc/shared';
 import { assertQuota, h, logger, notFound, parse, prisma } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { retrieveContext } from '../documents/context.js';
@@ -117,6 +117,16 @@ chatRouter.delete('/chat/conversations/:id', h(async (req, res) => {
   const c = await ownedConversation(req.user!.id, String(req.params.id));
   await prisma.chatConversation.delete({ where: { id: c.id } });
   res.status(204).end();
+}));
+
+// Sources disponibles pour une conversation : dossiers (arborescence) et enregistrements terminés. Pas d'appel IA.
+chatRouter.get('/chat/sources', h(async (req, res) => {
+  const userId = req.user!.id;
+  const [folders, recordings] = await Promise.all([
+    prisma.folder.findMany({ where: { userId }, orderBy: { name: 'asc' }, select: { id: true, name: true, color: true, parentId: true } }),
+    prisma.recording.findMany({ where: { userId, status: 'COMPLETED' }, orderBy: { title: 'asc' }, take: 2000, select: { id: true, title: true, folderId: true, source: true, durationSec: true, createdAt: true } }),
+  ]);
+  res.json({ folders, recordings, max: CHAT_MAX_SOURCES });
 }));
 
 // Static (no AI call): generic starters that work for any recording.

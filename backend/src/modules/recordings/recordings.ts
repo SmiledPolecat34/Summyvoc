@@ -11,8 +11,10 @@ import { env } from '../../config/env.js';
 import { HttpError, badRequest, conflict, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { assertStorage } from '../storage/storage.js';
-import { enqueue, resumeNow } from '../jobs/queue.js';
+import { enqueue, kick, resumeNow } from '../jobs/queue.js';
 import { retryFailedJob } from '../jobs/retry.js';
+import { backupChunk, removeRecordingBlobs, restoreSource } from '../storage/blob.js';
+import { probeDuration } from '../transcription/ffmpeg.js';
 import { ensureRecordingDir, recordingDir, removeRecordingDir } from '../transcription/handler.js';
 import { cleanGlossary } from '../transcription/quality.js';
 
@@ -42,6 +44,7 @@ recordingsRouter.get(
         page: z.coerce.number().int().min(1).default(1),
         pageSize: z.coerce.number().int().min(1).max(100).default(20),
         folderId: z.string().optional(),
+        subfolders: z.enum(['true', 'false']).default('true'),
         favorite: z.enum(['true']).optional(),
         status: z.string().optional(),
         search: z.string().max(100).optional(),
@@ -51,7 +54,7 @@ recordingsRouter.get(
     );
     const where = {
       userId: req.user!.id,
-      ...(q.folderId ? { folderId: q.folderId } : {}),
+      ...(q.folderId ? { folderId: q.subfolders === 'false' ? q.folderId : { in: await folderTreeIds(req.user!.id, q.folderId) } } : {}),
       ...(q.favorite ? { favorite: true } : {}),
       status: (q.status ?? { not: 'DRAFT' }) as never, // DRAFT = import par morceaux en cours : masqué tant qu'il n'est pas terminé
       ...(q.hasDoc ? { documents: { some: { type: q.hasDoc } } } : {}),
@@ -72,7 +75,7 @@ recordingsRouter.post(
   '/',
   h(async (req, res) => {
     const d = parse(createRecordingSchema, req.body);
-    await assertStorage(req.user!.id);
+    await assertStorage(req.user!.id, { audio: true });
     if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
     const title = d.title ?? `Enregistrement du ${new Date().toLocaleString('fr-FR')}`;
     const rec = await prisma.recording.create({
@@ -161,7 +164,11 @@ recordingsRouter.post(
     const bytes = (meta.bytes ?? 0) + body.length;
     if (bytes > MAX_BYTES) throw badRequest(`Enregistrement trop volumineux (max ${env.MAX_UPLOAD_SIZE_MB} Mo)`);
     const dir = await ensureRecordingDir(rec.id);
-    await appendFile(join(dir, 'live.webm'), body);
+    const livePath = join(dir, 'live.webm');
+    // Le fichier a disparu en cours de séance (redémarrage) : on le reconstitue depuis les segments sauvegardés, au lieu d'en recommencer un tronqué.
+    if (expected > 0 && !(await stat(livePath).catch(() => null))) await restoreSource(rec.id, livePath);
+    await appendFile(livePath, body);
+    await backupChunk(rec.id, index, body);
     await prisma.recording.update({ where: { id: rec.id }, data: { metadata: { ...meta, chunks: expected + 1, bytes, ext: 'webm' } } });
     res.json({ received: expected + 1 });
   }),
@@ -233,7 +240,7 @@ recordingsRouter.post(
     if (!file) throw badRequest('Fichier manquant');
     try {
       const body = parse(z.object({ title: z.string().max(200).optional(), language: z.string().min(2).max(10).optional(), folderId: z.string().optional(), glossary: z.string().max(2000).optional(), highQuality: z.enum(['true', 'false']).optional() }), req.body);
-      await assertStorage(req.user!.id);
+      await assertStorage(req.user!.id, { audio: true });
       if (body.folderId) await ownedFolder(req.user!.id, body.folderId);
       const title = (body.title ?? file.originalname.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
       const rec = await prisma.recording.create({
@@ -274,7 +281,7 @@ recordingsRouter.post(
     const ext = extname(d.name).slice(1).toLowerCase();
     if (!ACCEPTED_EXTENSIONS.includes(ext)) throw badRequest(`Format non pris en charge (.${ext}). Formats : ${ACCEPTED_EXTENSIONS.join(', ')}`);
     if (d.size > MAX_BYTES) throw new HttpError(413, `Fichier trop volumineux (max ${env.MAX_UPLOAD_SIZE_MB} Mo)`, 'TOO_LARGE');
-    await assertStorage(req.user!.id);
+    await assertStorage(req.user!.id, { audio: true });
     if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
     const title = (d.title ?? d.name.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
     const meta: UploadMeta = { name: d.name.slice(0, 300), size: d.size, ext };
@@ -344,11 +351,24 @@ recordingsRouter.post(
       await rm(file.destination, { recursive: true, force: true }).catch(() => undefined);
       throw conflict('Seuls les enregistrements en échec peuvent être réimportés');
     }
-    await prisma.transcriptSegment.deleteMany({ where: { recordingId: rec.id } });
+    const last = await prisma.processingJob.findFirst({ where: { recordingId: rec.id, type: 'TRANSCRIBE' }, orderBy: { createdAt: 'desc' } });
+    const prev = (last?.result ?? {}) as { donePieces?: number; totalSec?: number; srcBytes?: number };
+    await removeRecordingBlobs(rec.id); // l'ancienne copie durable ne doit jamais masquer le nouveau fichier
     const sourcePath = await adoptFile(rec.id, file);
+    // Même fichier que celui perdu (même durée et même taille) : on garde les morceaux déjà transcrits et on reprend à la suite.
+    // Sinon (autre fichier, ou aucune empreinte connue), on repart de zéro pour ne jamais mélanger deux sources.
+    let keep = 0;
+    if (prev.donePieces && prev.totalSec && prev.srcBytes && file.size === prev.srcBytes) {
+      const dur = await probeDuration(sourcePath).catch(() => 0);
+      if (Math.abs(dur - prev.totalSec) <= 1) keep = prev.donePieces;
+    }
+    if (!keep) await prisma.transcriptSegment.deleteMany({ where: { recordingId: rec.id } });
     await prisma.recording.update({ where: { id: rec.id }, data: { status: 'UPLOADED', metadata: {} } });
-    const job = await enqueue({ userId: req.user!.id, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath, language: rec.language } });
-    res.status(202).json({ job });
+    const job = await prisma.processingJob.create({
+      data: { userId: req.user!.id, recordingId: rec.id, type: 'TRANSCRIBE', payload: { sourcePath, language: rec.language }, ...(keep ? { result: { donePieces: keep } } : {}) },
+    });
+    kick(); // la transcription repart d'elle-même, sans autre action de l'utilisateur
+    res.status(202).json({ job, resumed: keep > 0 });
   }),
 );
 
@@ -388,6 +408,47 @@ export async function ownedFolder(userId: string, id: string) {
   return f;
 }
 
+/** Profondeur maximale de l'arborescence (dossier racine = 1). */
+export const FOLDER_MAX_DEPTH = 8;
+
+/** Identifiants d'un dossier et de tous ses sous-dossiers (à n'importe quelle profondeur), limités à l'utilisateur. */
+export async function folderTreeIds(userId: string, rootId: string): Promise<string[]> {
+  const all = await prisma.folder.findMany({ where: { userId }, select: { id: true, parentId: true } });
+  const kids = new Map<string, string[]>();
+  for (const f of all) if (f.parentId) kids.set(f.parentId, [...(kids.get(f.parentId) ?? []), f.id]);
+  const out: string[] = [];
+  const queue = [rootId];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (out.includes(id)) continue; // garde-fou contre un cycle accidentel
+    out.push(id);
+    queue.push(...(kids.get(id) ?? []));
+  }
+  return out;
+}
+
+/** Nombre de niveaux au-dessus d'un dossier (lui compris) : détecte aussi les cycles. */
+async function depthOf(userId: string, id: string | null): Promise<number> {
+  const all = new Map((await prisma.folder.findMany({ where: { userId }, select: { id: true, parentId: true } })).map((f) => [f.id, f.parentId]));
+  let depth = 0;
+  const seen = new Set<string>();
+  for (let cur = id; cur; cur = all.get(cur) ?? null) {
+    if (seen.has(cur)) throw badRequest('Arborescence invalide (boucle détectée)');
+    seen.add(cur);
+    depth++;
+  }
+  return depth;
+}
+
+/** Hauteur du sous-arbre d'un dossier (lui compris). */
+async function heightOf(userId: string, id: string): Promise<number> {
+  const all = await prisma.folder.findMany({ where: { userId }, select: { id: true, parentId: true } });
+  const kids = new Map<string, string[]>();
+  for (const f of all) if (f.parentId) kids.set(f.parentId, [...(kids.get(f.parentId) ?? []), f.id]);
+  const walk = (x: string, seen: Set<string>): number => (seen.has(x) ? 0 : 1 + Math.max(0, ...(kids.get(x) ?? []).map((k) => walk(k, new Set([...seen, x])))));
+  return walk(id, new Set());
+}
+
 export const foldersRouter = Router();
 foldersRouter.use(requireAuth);
 foldersRouter.get('/', h(async (req, res) => {
@@ -396,8 +457,11 @@ foldersRouter.get('/', h(async (req, res) => {
 }));
 foldersRouter.post('/', h(async (req, res) => {
   const d = parse(folderSchema, req.body);
-  if (d.parentId) await ownedFolder(req.user!.id, d.parentId);
-  res.status(201).json({ folder: await prisma.folder.create({ data: { userId: req.user!.id, name: d.name, color: d.color, parentId: d.parentId ?? null } }) });
+  if (d.parentId) {
+    await ownedFolder(req.user!.id, d.parentId);
+    if ((await depthOf(req.user!.id, d.parentId)) >= FOLDER_MAX_DEPTH) throw badRequest(`Un dossier ne peut pas être imbriqué sur plus de ${FOLDER_MAX_DEPTH} niveaux`);
+  }
+  res.status(201).json({ folder: await prisma.folder.create({ data: { userId: req.user!.id, name: d.name.trim(), color: d.color, parentId: d.parentId ?? null } }) });
 }));
 foldersRouter.patch('/:id', h(async (req, res) => {
   const f = await ownedFolder(req.user!.id, String(req.params.id));
@@ -405,12 +469,19 @@ foldersRouter.patch('/:id', h(async (req, res) => {
   if (d.parentId) {
     if (d.parentId === f.id) throw badRequest('Un dossier ne peut pas être son propre parent');
     await ownedFolder(req.user!.id, d.parentId);
+    if ((await folderTreeIds(req.user!.id, f.id)).includes(d.parentId)) throw badRequest('Un dossier ne peut pas être déplacé dans l’un de ses sous-dossiers');
+    if ((await depthOf(req.user!.id, d.parentId)) + (await heightOf(req.user!.id, f.id)) > FOLDER_MAX_DEPTH) throw badRequest(`Un dossier ne peut pas être imbriqué sur plus de ${FOLDER_MAX_DEPTH} niveaux`);
   }
-  res.json({ folder: await prisma.folder.update({ where: { id: f.id }, data: d }) });
+  res.json({ folder: await prisma.folder.update({ where: { id: f.id }, data: { ...d, ...(d.name !== undefined ? { name: d.name.trim() } : {}) } }) });
 }));
 foldersRouter.delete('/:id', h(async (req, res) => {
   const f = await ownedFolder(req.user!.id, String(req.params.id));
-  await prisma.folder.delete({ where: { id: f.id } }); // recordings fall back to "no folder"
+  // Rien n'est supprimé avec le dossier : sous-dossiers et enregistrements remontent d'un niveau (ou sortent des dossiers si c'était un dossier racine).
+  await prisma.$transaction([
+    prisma.folder.updateMany({ where: { parentId: f.id, userId: req.user!.id }, data: { parentId: f.parentId } }),
+    prisma.recording.updateMany({ where: { folderId: f.id, userId: req.user!.id }, data: { folderId: f.parentId } }),
+    prisma.folder.delete({ where: { id: f.id } }),
+  ]);
   res.status(204).end();
 }));
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN, CSRF, login, newAdminPage, newUser, passGates, submitLogin } from './helpers';
+import { ADMIN, CSRF, acceptConfirm, login, newAdminPage, newUser, passGates, submitLogin } from './helpers';
 
 test.describe('changement de mot de passe', () => {
   const temp = 'Temp-Phase-Zero-12';
@@ -105,8 +105,8 @@ test.describe('sessions', () => {
     await expect(b.getByRole('heading', { name: 'Mes transcriptions' })).toBeVisible();
 
     await a.page.goto('/settings');
-    a.page.once('dialog', (d) => void d.accept());
     await a.page.getByRole('button', { name: 'Se déconnecter partout' }).click();
+    await acceptConfirm(a.page, 'Se déconnecter partout ?');
     await expect(a.page).toHaveURL(/\/login/);
     await b.reload();
     await expect(b).toHaveURL(/\/login/);
@@ -163,8 +163,8 @@ test.describe('administration des comptes', () => {
 
     await page.getByRole('row').filter({ hasText: email }).getByRole('button', { name: 'Désactiver' }).click();
     await expect(page.getByRole('row').filter({ hasText: email })).toContainText('Désactivé');
-    page.once('dialog', (d) => void d.accept());
     await page.getByRole('row').filter({ hasText: email }).getByRole('button', { name: 'Supprimer' }).click();
+    await acceptConfirm(page, 'Supprimer ce compte ?');
     await expect(page.getByRole('row').filter({ hasText: email })).toHaveCount(0);
     await adminCtx.close();
   });

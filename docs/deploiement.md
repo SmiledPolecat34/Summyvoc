@@ -24,6 +24,17 @@ Coût visé : **0 €/mois**. Les limites ci-dessous ont été relevées le 28/1
 3. Copiez *OAuth client ID* → `NOTION_CLIENT_ID` et *OAuth client secret* → `NOTION_CLIENT_SECRET` ; l’URI de redirection est déduite automatiquement de l’adresse du site (aucune variable à régler ; `NOTION_REDIRECT_URI` n’est utile que pour la forcer).
 4. Une intégration publique peut exiger des champs d’organisation (nom, lien de confidentialité…) dans la fiche Notion. Chaque utilisateur Summyvoc clique ensuite sur « Connecter Notion », choisit les pages partagées, puis sélectionne la destination dans *Intégrations*.
 
+## 3 bis. E-mail des signalements (optionnel, Resend)
+
+Les messages de la rubrique « Signaler un problème » arrivent dans Administration et, si l’e-mail est configuré, dans votre boîte.
+
+1. Compte gratuit sur <https://resend.com>, créé **avec l’adresse qui doit recevoir les messages**.
+2. *API Keys* → *Create API Key* (droit « Sending access ») → copiez la clé `re_…` (elle ne s’affiche qu’une fois).
+3. Sur Render → *Environment* : `RESEND_API_KEY` = la clé, `REPORT_TO_EMAIL` = **la même adresse que le compte Resend**.
+4. Redéployez. Dans *Administration* → « Service e-mail » : l’état passe à *Configuré* ; cliquez sur *Envoyer un e-mail de test*, puis sur *Renvoyer l’e-mail* pour les signalements restés en attente.
+
+Sans domaine vérifié, Resend n’autorise que l’expéditeur `onboarding@resend.dev` et seulement vers l’adresse du compte : c’est suffisant pour recevoir les signalements. Pour envoyer vers une autre adresse, vérifiez un domaine dans Resend et changez `REPORT_FROM_EMAIL`. L’adresse du destinataire n’est jamais affichée aux utilisateurs (masquée aussi pour l’administrateur).
+
 ## 4. Render
 
 1. Compte sur <https://render.com>, connectez GitHub.
@@ -54,8 +65,8 @@ Protégez aussi la branche `main` (GitHub → *Settings* → *Branches* → règ
 
 ### Limites de Render Free à connaître
 
-- Mise en veille après 15 min sans trafic ; réveil jusqu’à ~1 min.
-- Système de fichiers **éphémère** : l’audio temporaire est perdu à chaque redémarrage/veille. Une transcription interrompue est marquée *Échec* avec un bouton « Réimporter le fichier ».
+- Mise en veille après 15 min sans trafic ; réveil jusqu’à ~1 min. Tant qu’un traitement est en file, en cours ou en pause quota, l’instance s’appelle elle-même toutes les 10 min (`RENDER_EXTERNAL_URL`, fournie par Render) pour ne pas s’endormir : sans cela, une pause quota d’une heure efface l’audio temporaire.
+- Système de fichiers **éphémère** : l’audio temporaire est perdu à chaque redémarrage/déploiement, **sauf si le stockage durable R2 est configuré** (variables `R2_*`, voir [stockage-r2.md](stockage-r2.md)) : l’audio est alors restauré automatiquement. L’enregistrement passe alors en « En attente du fichier » (pas en échec définitif) ; en renvoyant le même fichier (même durée et même taille), la transcription reprend à la suite des morceaux déjà transcrits.
 - RAM limitée (512 Mo annoncés dans la documentation courante — non confirmé par mes recherches) : c’est pourquoi `MAX_CONCURRENT_JOBS=1` et `NODE_OPTIONS=--max-old-space-size=384` sont définis, et FFmpeg traite les fichiers en flux.
 - 750 h d’instance gratuites par mois et par espace de travail.
 - Render ne compte comme activité que le **trafic entrant** : un traitement en arrière-plan ne maintient pas le service éveillé. Tant que la page de suivi reste ouverte, son interrogation régulière suffit ; si vous fermez l’onglet, le service peut se mettre en veille après 15 min et interrompre un très long traitement (l’enregistrement passe alors en *Échec* et peut être réimporté).

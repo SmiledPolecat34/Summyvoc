@@ -1,11 +1,12 @@
 import { accessSync, constants, existsSync, mkdirSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { normalizeForSearch } from '@summyvoc/shared';
 import { env } from '../../config/env.js';
 import { assertQuota, logger, prisma } from '../../shared/core.js';
 import { PermanentError, registerHandler, type JobContext } from '../jobs/queue.js';
+import { backupSource, blobEnabled, removeRecordingBlobs, restoreSource } from '../storage/blob.js';
 import { extractAndSplit, probeDuration } from './ffmpeg.js';
 import { extractPdf, NoTextError, saveDocumentPassages, TooLargeError } from './document.js';
 import { transcribeFile } from './groq.js';
@@ -38,7 +39,11 @@ export async function ensureRecordingDir(recordingId: string) {
   await mkdir(d, { recursive: true });
   return d;
 }
-export const removeRecordingDir = (recordingId: string) => rm(recordingDir(recordingId), { recursive: true, force: true });
+/** Supprime le dossier temporaire et la copie durable de l'audio (fin de traitement, suppression de l'enregistrement). */
+export const removeRecordingDir = async (recordingId: string) => {
+  await rm(recordingDir(recordingId), { recursive: true, force: true });
+  await removeRecordingBlobs(recordingId);
+};
 
 interface TranscribePayload {
   sourcePath: string;
@@ -73,8 +78,16 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
   if (!rec) throw new PermanentError('Enregistrement supprimé');
 
   if (!payload.sourcePath || !existsSync(payload.sourcePath)) {
-    // Render's disk is ephemeral: after a restart the audio can be gone. Say so; do not pretend to resume.
-    throw new PermanentError('Le fichier audio temporaire n’existe plus (redémarrage du serveur). Réimportez le fichier pour relancer la transcription.', 'FILE_LOST');
+    // Le disque de Render est éphémère : après un redémarrage l'audio peut avoir disparu. On le récupère d'abord dans le
+    // stockage durable (R2) ; sinon on le dit honnêtement, sans prétendre reprendre.
+    if (!payload.sourcePath || !(await restoreSource(recordingId, payload.sourcePath))) {
+      throw new PermanentError('Le fichier audio temporaire n’existe plus (redémarrage du serveur). Réimportez le fichier pour relancer la transcription.', 'FILE_LOST');
+    }
+    logger.info({ recordingId }, 'audio restauré depuis le stockage durable');
+  } else if (blobEnabled()) {
+    // Premier passage : on met l'audio à l'abri avant tout traitement long (une pause quota peut durer des heures).
+    await ctx.progress(1, { step: 'Sauvegarde de l’audio' });
+    await backupSource(recordingId, payload.sourcePath);
   }
 
   if (/\.pdf$/i.test(payload.sourcePath)) return importPdf(ctx, recordingId, payload.sourcePath);
@@ -89,7 +102,9 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
     });
   }
 
-  await ctx.progress(2, { step: 'Préparation de l’audio : extraction du son et découpage' });
+  // Empreinte de la source (durée + taille) : permet de reconnaître le même fichier réimporté après une perte, et d'en garder les morceaux déjà transcrits.
+  const srcBytes = (await stat(payload.sourcePath).catch(() => null))?.size ?? 0;
+  await ctx.progress(2, { step: 'Préparation de l’audio : extraction du son et découpage', totalSec: total, srcBytes });
   const partsDir = join(recordingDir(recordingId), 'parts');
   let parts;
   try {

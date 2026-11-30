@@ -75,6 +75,8 @@ export const userLimitsSchema = z.object({
   dailyAudioMinutes: z.number().int().min(0).max(100000).optional(),
   dailyLlmRequests: z.number().int().min(0).max(100000).optional(),
   storageMb: z.number().int().min(0).max(100000).optional(),
+  /** Audio en attente dans le stockage cloud, en Mo (au-delà : nouveaux imports bloqués). */
+  cloudMb: z.number().int().min(0).max(100000).optional(),
 });
 
 export const createRecordingSchema = z.object({
@@ -142,9 +144,12 @@ export const generateFlashcardsSchema = z.object({
 
 export const reviewFlashcardSchema = z.object({ known: z.boolean() });
 
+/** Nombre maximal d'enregistrements dans une même conversation (dossiers entiers compris). */
+export const CHAT_MAX_SOURCES = 50;
+
 export const chatSendSchema = z.object({
   conversationId: z.string().optional(),
-  recordingIds: z.array(z.string()).min(1).max(10).optional(),
+  recordingIds: z.array(z.string()).min(1).max(CHAT_MAX_SOURCES).optional(),
   message: z.string().min(1).max(4000),
 });
 

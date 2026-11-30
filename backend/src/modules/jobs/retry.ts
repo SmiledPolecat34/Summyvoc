@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { Prisma, ProcessingJob } from '@prisma/client';
 import { HttpError, prisma } from '../../shared/core.js';
+import { blobAvailable } from '../storage/blob.js';
 import { enqueue, kick } from './queue.js';
 
 /**
@@ -11,7 +12,8 @@ export async function retryFailedJob(userId: string, job: ProcessingJob): Promis
   const payload = (job.payload ?? {}) as Prisma.InputJsonObject & { sourcePath?: string; dedupKey?: string };
   if (job.type === 'TRANSCRIBE') {
     if (!job.recordingId) throw new HttpError(409, 'Enregistrement introuvable', 'CONFLICT');
-    if (!payload.sourcePath || !existsSync(payload.sourcePath)) {
+    // Le fichier local peut avoir disparu tout en restant récupérable dans le stockage durable (R2).
+    if (!payload.sourcePath || !(existsSync(payload.sourcePath) || (await blobAvailable(job.recordingId, payload.sourcePath)))) {
       throw new HttpError(409, 'Le fichier audio temporaire n’existe plus : réimportez-le pour relancer la transcription.', 'FILE_LOST');
     }
     const donePieces = Number((job.result as { donePieces?: number } | null)?.donePieces ?? 0);

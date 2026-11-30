@@ -108,6 +108,8 @@ export interface Limits {
   dailyLlmRequests: number;
   /** Stockage de donnees (texte) par utilisateur, en Mo. */
   storageMb: number;
+  /** Audio en attente dans le stockage cloud (R2) par utilisateur, en Mo. */
+  cloudMb: number;
 }
 
 export function resolveLimits(userLimits: unknown): Limits {
@@ -116,6 +118,7 @@ export function resolveLimits(userLimits: unknown): Limits {
     dailyAudioMinutes: l.dailyAudioMinutes ?? env.DEFAULT_DAILY_AUDIO_MINUTES,
     dailyLlmRequests: l.dailyLlmRequests ?? env.DEFAULT_DAILY_LLM_REQUESTS,
     storageMb: l.storageMb ?? env.DEFAULT_STORAGE_MB,
+    cloudMb: l.cloudMb ?? env.R2_USER_LIMIT_MB,
   };
 }
 

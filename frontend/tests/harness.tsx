@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { render } from '@testing-library/react';
 import { vi } from 'vitest';
 import { AuthProvider, ToastProvider } from '../src/hooks/core';
+import { ConfirmProvider } from '../src/components/Confirm';
 
 export const USER = {
   user: { id: 'u1', name: 'Alice', email: 'alice@test.io', role: 'USER', mustChangePassword: false, preferences: {} },
@@ -45,13 +46,13 @@ export function renderPage(ui: ReactElement, opts: { route?: string; path?: stri
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
         <ToastProvider>
-          <AuthProvider>
+          <ConfirmProvider><AuthProvider>
             {opts.extra}
             <Routes>
               <Route path={opts.path ?? '*'} element={ui} />
               <Route path="*" element={<div data-testid="elsewhere">ailleurs</div>} />
             </Routes>
-          </AuthProvider>
+          </AuthProvider></ConfirmProvider>
         </ToastProvider>
       </MemoryRouter>
     </QueryClientProvider>,

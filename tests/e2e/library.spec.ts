@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CSRF, importAndWait, newUser, wavUpload } from './helpers';
+import { CSRF, acceptConfirm, importAndWait, newUser, wavUpload } from './helpers';
 
 const create = (page: import('@playwright/test').Page, title: string, extra: object = {}) =>
   page.request.post('/api/recordings', { headers: CSRF, data: { title, ...extra } });
@@ -9,7 +9,7 @@ test.describe('dossiers', () => {
     const u = await newUser(browser, 'Dossiers');
     const id = await importAndWait(u.page, wavUpload('d.wav'), 'Cours de droit');
     await u.page.goto('/folders');
-    await expect(u.page.getByText('Aucun dossier')).toBeVisible();
+    await expect(u.page.getByText('Aucun dossier', { exact: true })).toBeVisible();
     await u.page.getByLabel('Nouveau dossier').fill('Droit');
     await u.page.getByRole('radio', { name: '#2563eb' }).click();
     await u.page.getByRole('button', { name: 'Créer', exact: true }).click();
@@ -25,19 +25,75 @@ test.describe('dossiers', () => {
     await expect(u.page.getByText('Cours de droit')).toBeVisible();
 
     await u.page.goto('/folders');
-    u.page.once('dialog', (d) => { expect(d.message()).toContain('conservés'); void d.accept(); });
     await u.page.getByRole('button', { name: 'Supprimer Droit' }).click();
-    await expect(u.page.getByText('Aucun dossier')).toBeVisible();
+    await expect(u.page.getByRole('dialog', { name: /Supprimer le dossier/ })).toContainText('conservés');
+    await acceptConfirm(u.page, /Supprimer le dossier/);
+    await expect(u.page.getByText('Aucun dossier', { exact: true })).toBeVisible();
     await u.page.goto('/recordings');
     await expect(u.page.getByText('Cours de droit')).toBeVisible(); // l'enregistrement est conservé
+    await u.ctx.close();
+  });
+
+  test('dossier dans un dossier : créer, naviguer, lister avec sous-dossiers, supprimer sans rien perdre', async ({ browser }) => {
+    const u = await newUser(browser, 'Arbre');
+    const id = await importAndWait(u.page, wavUpload('arbre.wav'), 'Cours de pénal');
+    await u.page.goto('/folders');
+    await u.page.getByLabel('Nouveau dossier').fill('Études');
+    await u.page.getByRole('button', { name: 'Créer', exact: true }).click();
+    await expect(u.page.getByRole('link', { name: 'Études' })).toBeVisible();
+    // sous-dossier via le bouton de la ligne : le parent est prérempli
+    await u.page.getByRole('button', { name: 'Créer un sous-dossier dans Études' }).click();
+    await expect(u.page.getByLabel('Dossier parent')).toHaveValue(/.+/);
+    await u.page.getByLabel('Nouveau dossier').fill('Droit pénal');
+    await u.page.getByRole('button', { name: 'Créer le sous-dossier' }).click();
+    const tree = u.page.getByRole('list', { name: 'Arborescence des dossiers' });
+    await expect(tree.getByRole('listitem')).toHaveCount(2);
+    await expect(tree.getByRole('listitem').nth(1)).toContainText('Droit pénal');
+
+    // ranger l'enregistrement dans le sous-dossier (liste déroulante indentée), puis le retrouver depuis le dossier parent
+    await u.page.goto(`/recordings/${id}`);
+    await u.page.getByLabel('Dossier').selectOption({ label: '  ↳ Droit pénal' });
+    await u.page.goto('/folders');
+    await u.page.getByRole('link', { name: 'Études' }).click();
+    await expect(u.page.getByText('Cours de pénal')).toBeVisible(); // sous-dossiers compris
+    await expect(u.page.getByRole('navigation', { name: 'Navigation dans les dossiers' }).getByRole('link', { name: 'Droit pénal' })).toBeVisible();
+
+    // supprimer le dossier parent : le sous-dossier et l'enregistrement sont conservés
+    await u.page.goto('/folders');
+    await u.page.getByRole('button', { name: 'Supprimer Études' }).click();
+    await acceptConfirm(u.page, /Supprimer le dossier/);
+    await expect(tree.getByRole('listitem')).toHaveCount(1);
+    await expect(tree.getByRole('link', { name: 'Droit pénal' })).toBeVisible();
+    await u.page.getByRole('link', { name: 'Droit pénal' }).click();
+    await expect(u.page.getByText('Cours de pénal')).toBeVisible();
+    await u.ctx.close();
+  });
+
+  test('chat IA : choisir un dossier entier ou un fichier précis comme sources', async ({ browser }) => {
+    const u = await newUser(browser, 'Sources');
+    const a = await importAndWait(u.page, wavUpload('s1.wav'), 'Source un');
+    await importAndWait(u.page, wavUpload('s2.wav'), 'Source deux');
+    const folder = (await (await u.page.request.post('/api/folders', { headers: CSRF, data: { name: 'Lot' } })).json()).folder.id as string;
+    expect((await u.page.request.patch(`/api/recordings/${a}`, { headers: CSRF, data: { folderId: folder } })).ok()).toBe(true);
+    await u.page.goto('/chat');
+    await expect(u.page.getByText('(0/50)')).toBeVisible();
+    await u.page.getByRole('checkbox', { name: /Dossier Lot \(1 enregistrement\)/ }).check();
+    await expect(u.page.getByText('(1/50)')).toBeVisible();
+    await u.page.getByText('Source deux').click(); // un fichier en plus du dossier
+    await expect(u.page.getByText('(2/50)')).toBeVisible();
+    await expect(u.page.getByText('Interrogez 2 enregistrements')).toBeVisible();
+    await u.page.getByRole('button', { name: 'Tout désélectionner' }).click();
+    await expect(u.page.getByText('(0/50)')).toBeVisible();
     await u.ctx.close();
   });
 
   test('un nom vide n’est pas accepté', async ({ browser }) => {
     const u = await newUser(browser, 'Vide');
     await u.page.goto('/folders');
-    await u.page.getByRole('button', { name: 'Créer', exact: true }).click();
-    await expect(u.page.getByText('Aucun dossier')).toBeVisible();
+    await expect(u.page.getByRole('button', { name: 'Créer', exact: true })).toBeDisabled(); // pas de nom : rien à créer
+    await u.page.getByLabel('Nouveau dossier').fill('   ');
+    await expect(u.page.getByRole('button', { name: 'Créer', exact: true })).toBeDisabled(); // des espaces ne comptent pas
+    await expect(u.page.getByText('Aucun dossier', { exact: true })).toBeVisible();
     await u.ctx.close();
   });
 });
@@ -94,8 +150,8 @@ test.describe('fiche d’un enregistrement', () => {
     await u.page.getByRole('button', { name: /Retirer.*urgent/ }).click();
     await expect(u.page.getByRole('button', { name: /Retirer.*urgent/ })).toHaveCount(0);
 
-    u.page.once('dialog', (d) => void d.accept());
     await u.page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+    await acceptConfirm(u.page, 'Supprimer définitivement cet enregistrement ?');
     await expect(u.page).toHaveURL(/\/recordings$/);
     await expect(u.page.getByText('Nouveau titre')).toHaveCount(0);
     await u.ctx.close();

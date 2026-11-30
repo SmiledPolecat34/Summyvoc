@@ -7,6 +7,24 @@ import { logger } from './core.js';
  */
 export const mailConfigured = () => Boolean(env.RESEND_API_KEY && env.REPORT_TO_EMAIL);
 
+/** « versayo03@gmail.com » → « v•••••@gmail.com » : l'administrateur voit où part le courrier sans que l'adresse soit recopiée partout. */
+export const maskEmail = (e: string) => e.replace(/^(.)(.*)(@.*)$/, (_m, a: string, rest: string, domain: string) => `${a}${'•'.repeat(Math.min(rest.length, 6))}${domain}`);
+
+/** État du service d'e-mail, sans jamais renvoyer la clé API. */
+export function mailStatus() {
+  const hasKey = Boolean(env.RESEND_API_KEY);
+  const hasRecipient = Boolean(env.REPORT_TO_EMAIL);
+  return {
+    configured: hasKey && hasRecipient,
+    hasKey,
+    hasRecipient,
+    to: hasRecipient ? maskEmail(env.REPORT_TO_EMAIL!) : null,
+    from: env.REPORT_FROM_EMAIL,
+    // Sans domaine vérifié, Resend n'autorise que l'expéditeur de test, et seulement vers l'adresse du compte Resend.
+    usesTestSender: /@resend\.dev>?\s*$/i.test(env.REPORT_FROM_EMAIL),
+  };
+}
+
 export type MailResult = { ok: true } | { ok: false; error: string; notConfigured?: boolean };
 
 export async function sendReportMail(m: { subject: string; text: string; html: string; replyTo?: string }): Promise<MailResult> {

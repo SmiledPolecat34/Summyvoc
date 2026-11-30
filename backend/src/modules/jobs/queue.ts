@@ -2,6 +2,7 @@ import { Prisma, type JobType, type ProcessingJob } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { HttpError, logger, prisma } from '../../shared/core.js';
 import { clearBlocks, QuotaDeferred } from '../ai/limiter.js';
+import { removeRecordingBlobs } from '../storage/blob.js';
 
 /** Errors that must not be retried (bad input, lost temp file, quota). */
 export class PermanentError extends Error {
@@ -136,9 +137,14 @@ async function execute(job: ProcessingJob) {
 
 async function onJobFailed(job: ProcessingJob, message: string, code?: string) {
   if ((job.type === 'TRANSCRIBE' || job.type === 'NOTION_IMPORT') && job.recordingId) {
+    const fileLost = code === 'FILE_LOST';
+    // Fichier inutilisable (illisible, sans piste audio, trop gros) : relancer ne servirait à rien, la copie cloud est supprimée tout de suite.
+    if (code && ['BAD_MEDIA', 'NO_AUDIO', 'NO_TEXT', 'TOO_LARGE'].includes(code)) await removeRecordingBlobs(job.recordingId);
+    // Fichier perdu : ce n'est pas un échec définitif, l'enregistrement attend le fichier. Les segments déjà transcrits sont conservés.
+    const keptSec = fileLost ? (await prisma.transcriptSegment.aggregate({ where: { recordingId: job.recordingId }, _max: { endSec: true } }))._max.endSec ?? 0 : 0;
     await prisma.recording.update({
       where: { id: job.recordingId },
-      data: { status: 'FAILED', metadata: { error: message, needsReimport: code === 'FILE_LOST' } },
+      data: { status: 'FAILED', metadata: { error: message, needsReimport: fileLost, ...(keptSec > 0 ? { keptSec: Math.round(keptSec) } : {}) } },
     });
   }
 }
