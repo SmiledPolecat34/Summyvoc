@@ -28,7 +28,7 @@ describe('panneau des quotas IA', () => {
     mockApi({ 'GET /ai/quotas': overview(3, model(3)) });
     renderPage(<QuotaPanel />);
     expect(await screen.findByText(/rotation sur 3 clés/)).toBeInTheDocument();
-    expect(screen.getByText(/Quota total : 3 clés/)).toBeInTheDocument();
+    expect(screen.getByText(/Capacité estimée sur 3 clés/)).toBeInTheDocument();
     // la barre « Requêtes / jour » affiche la limite cumulée (3 × 2000)
     expect(screen.getAllByRole('meter', { name: 'Requêtes / jour' })).toHaveLength(1);
     expect(screen.getByText(/8 \/ 6\s?000/)).toBeInTheDocument();
@@ -64,5 +64,50 @@ describe('panneau des quotas IA', () => {
     const { container } = renderPage(<QuotaPanel />);
     await screen.findByText(/rotation sur 2 clés/);
     expect(container.textContent).not.toMatch(/gsk_/);
+  });
+
+  it('affiche les mesures réelles dans la bonne clé, sans les confondre avec le total ou le quota audio', async () => {
+    const m = model(2);
+    const measured = { limitRequestsDay: 2000, remainingRequestsDay: 1993, limitTokensMinute: null, remainingTokensMinute: null, observedAt: new Date().toISOString(), lastLimitHit: null, lastError: null, lastLimitAt: null, blockedUntil: null };
+    m.perKey![0]!.reported = measured;
+    m.perKey![1]!.reported = { ...measured, remainingRequestsDay: 1888 };
+    m.reported = { ...measured, remainingRequestsDay: 777 }; // obsolete model-level field must not be displayed
+    mockApi({ 'GET /ai/quotas': overview(2, m) });
+    renderPage(<QuotaPanel />);
+    await userEvent.click(await screen.findByText('Détail par clé (2)'));
+    const first = screen.getByText('Clé 1').closest('li')!;
+    const second = screen.getByText('Clé 2').closest('li')!;
+    expect(within(first).getByText(/Requêtes \/ jour restantes : 1\s?993 \/ 2\s?000/)).toBeInTheDocument();
+    expect(within(second).getByText(/Requêtes \/ jour restantes : 1\s?888 \/ 2\s?000/)).toBeInTheDocument();
+    expect(within(first).queryByText(/1\s?888/)).toBeNull();
+    expect(screen.queryByText(/777/)).toBeNull();
+    expect(within(first).getByText(/solde audio n’est pas fourni/)).toBeInTheDocument();
+  });
+
+  it('montre la marge utilisable et le motif horaire pour chaque clé', async () => {
+    const m = model(2);
+    m.windows = [{ ...win('audioPerHour', 14400, 12180), label: 'Audio / heure (s)' }];
+    m.perKey![0] = { ...m.perKey![0]!, limiting: 'Audio / heure (s)', availableNow: false, windows: [{ ...win('audioPerHour', 7200, 6100), label: 'Audio / heure (s)' }] };
+    mockApi({ 'GET /ai/quotas': overview(2, m) });
+    renderPage(<QuotaPanel />);
+    await userEvent.click(await screen.findByText('Détail par clé (2)'));
+    const first = screen.getByText('Clé 1').closest('li')!;
+    expect(within(first).getByText('Motif de l’attente : Audio / heure')).toBeInTheDocument();
+    expect(within(first).getByText(/avant marge < 1 min/)).toBeInTheDocument();
+    expect(within(first).getByText(/Aucune mesure Groq attribuable/)).toBeInTheDocument();
+  });
+
+  it('convertit les quotas audio en minutes ou heures et minutes dans le total et par clé', async () => {
+    const m = model(2);
+    m.windows = [{ ...win('audioPerHour', 14400, 3360), label: 'Audio / heure (s)' }, win('audioPerDay', 57600, 17640)];
+    m.perKey![0]!.windows = [win('audioPerDay', 28800, 17640)];
+    mockApi({ 'GET /ai/quotas': overview(2, m) });
+    renderPage(<QuotaPanel />);
+    await userEvent.click(await screen.findByText('Détail par clé (2)'));
+    expect(screen.getByText(/56 min \/ 4 h · reste 3 h 4 min/)).toBeInTheDocument();
+    expect(screen.getByText(/4 h 54 min \/ 16 h · reste 11 h 6 min/)).toBeInTheDocument();
+    const first = screen.getByText('Clé 1').closest('li')!;
+    expect(within(first).getByText(/4 h 54 min \/ 8 h/)).toBeInTheDocument();
+    expect(screen.queryByText(/Audio \/ heure \(s\)/)).toBeNull();
   });
 });

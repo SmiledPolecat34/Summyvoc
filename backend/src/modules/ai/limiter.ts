@@ -1,4 +1,5 @@
 import { env } from '../../config/env.js';
+import type { ProviderRateInfo } from '@prisma/client';
 import { groqKeys, isKeyDead, rotated, type GroqKey } from './keys.js';
 import { HttpError, logger, prisma } from '../../shared/core.js';
 
@@ -200,8 +201,8 @@ export function parseLimitKind(message?: string): string | undefined {
 const num = (h: Headers, k: string) => { const v = Number(h.get(k)); return h.get(k) !== null && Number.isFinite(v) ? Math.round(v) : undefined; };
 
 /** Persists the figures the provider itself reports (these are *measured*, unlike our own window estimates). */
-/** Les chiffres rapportés par le fournisseur sont conservés par modèle pour la 1re clé ; les autres clés ont leur propre ligne. */
-const infoKey = (model: string, keyId?: string) => (keyId && keyId !== groqKeys()[0]?.id ? `${model}#${keyId}` : model);
+/** Stable attribution even if the configured key order changes. Unscoped legacy rows cannot identify a key. */
+const infoKey = (model: string, keyId?: string) => (keyId ? `${model}#${keyId}` : model);
 
 export async function recordHeaders(model: string, h: Headers, keyId?: string): Promise<void> {
   const data = {
@@ -245,7 +246,20 @@ export function resetLimiterState() {
 
 /* ------------------------------ snapshot for the dashboard ------------------------------ */
 export interface WindowSnapshot { key: string; label: string; limit: number; safeLimit: number; used: number; remaining: number; resetsAt: string | null; source: 'estimate' }
-export interface KeySnapshot { label: string; invalid: boolean; availableNow: boolean; nextAvailableAt: string | null; windows: WindowSnapshot[] }
+export interface ReportedSnapshot {
+  limitRequestsDay: number | null; remainingRequestsDay: number | null;
+  limitTokensMinute: number | null; remainingTokensMinute: number | null;
+  observedAt: string; lastLimitHit: string | null; lastError: string | null;
+  lastLimitAt: string | null; blockedUntil: string | null;
+}
+const reportedSnapshot = (info: ProviderRateInfo | undefined, now: number): ReportedSnapshot | null => info ? ({
+  limitRequestsDay: info.limitRequestsDay, remainingRequestsDay: info.remainingRequestsDay,
+  limitTokensMinute: info.limitTokensMinute, remainingTokensMinute: info.remainingTokensMinute,
+  observedAt: info.observedAt.toISOString(), lastLimitHit: info.lastLimitHit, lastError: info.lastError,
+  lastLimitAt: info.lastLimitAt?.toISOString() ?? null,
+  blockedUntil: info.blockedUntil && info.blockedUntil.getTime() > now ? info.blockedUntil.toISOString() : null,
+}) : null;
+export interface KeySnapshot { label: string; invalid: boolean; availableNow: boolean; nextAvailableAt: string | null; limiting: string | null; windows: WindowSnapshot[]; reported: ReportedSnapshot | null }
 export interface ModelSnapshot {
   model: string; kind: 'transcription' | 'llm'; role: 'primary' | 'fallback';
   /** Nombre de clés : les fenêtres ci-dessous sont déjà CUMULÉES (limite d'une clé × nombre de clés). */
@@ -253,7 +267,7 @@ export interface ModelSnapshot {
   perKey: KeySnapshot[];
   windows: WindowSnapshot[];
   availableNow: boolean; nextAvailableAt: string | null; limiting: string | null;
-  reported: { limitRequestsDay: number | null; remainingRequestsDay: number | null; limitTokensMinute: number | null; remainingTokensMinute: number | null; observedAt: string; lastLimitHit: string | null; lastError: string | null; lastLimitAt: string | null; blockedUntil: string | null } | null;
+  reported: ReportedSnapshot | null;
 }
 
 export async function snapshot(): Promise<ModelSnapshot[]> {
@@ -284,7 +298,9 @@ export async function snapshot(): Promise<ModelSnapshot[]> {
       if (ev.wait < bestWait) { bestWait = ev.wait; bestLimiting = ev.limiting ?? null; }
       perKey.push({
         label: key.label, invalid: isKeyDead(key.id, now), availableNow: ev.wait === 0,
-        nextAvailableAt: ev.wait > 0 && Number.isFinite(ev.wait) ? new Date(now + ev.wait).toISOString() : null, windows,
+        nextAvailableAt: ev.wait > 0 && Number.isFinite(ev.wait) ? new Date(now + ev.wait).toISOString() : null,
+        limiting: ev.wait > 0 ? ev.limiting ?? null : null, windows,
+        reported: reportedSnapshot(infos.get(infoKey(d.model, key.id)), now),
       });
     }
     // Quota TOTAL = somme des quotas de chaque clé (N clés = N fois la capacité).
@@ -298,15 +314,12 @@ export async function snapshot(): Promise<ModelSnapshot[]> {
         used: rows.reduce((a2, r) => a2 + r.used, 0), remaining: rows.reduce((a2, r) => a2 + r.remaining, 0), resetsAt: resets[0] ?? null,
       }];
     });
-    const info = infos.get(d.model);
+    // Backward compatibility for older clients. New clients use perKey[].reported exclusively.
+    const info = infos.get(infoKey(d.model, keys[0]?.id)) ?? infos.get(d.model);
     out.push({
       model: d.model, kind: d.kind, role: d.role, keyCount: keys.length, perKey, windows,
       availableNow: bestWait === 0, nextAvailableAt: bestWait > 0 && Number.isFinite(bestWait) ? new Date(now + bestWait).toISOString() : null, limiting: bestWait > 0 ? bestLimiting : null,
-      reported: info ? {
-        limitRequestsDay: info.limitRequestsDay, remainingRequestsDay: info.remainingRequestsDay, limitTokensMinute: info.limitTokensMinute, remainingTokensMinute: info.remainingTokensMinute,
-        observedAt: info.observedAt.toISOString(), lastLimitHit: info.lastLimitHit, lastError: info.lastError, lastLimitAt: info.lastLimitAt?.toISOString() ?? null,
-        blockedUntil: info.blockedUntil && info.blockedUntil.getTime() > now ? info.blockedUntil.toISOString() : null,
-      } : null,
+      reported: reportedSnapshot(info, now),
     });
   }
   return out;

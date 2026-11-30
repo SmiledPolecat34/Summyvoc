@@ -1,7 +1,7 @@
 import type { ProcessingJob } from '@prisma/client';
 import { Router } from 'express';
 import {
-  generateDocumentSchema, normalizeForSearch, regenerateSectionSchema, updateDocumentSchema,
+  generateDocumentSchema, normalizeForSearch, regenerateSectionSchema, updateDocumentSchema, resolveGenerationPreferences,
   type GenerateDocumentInput,
 } from '@summyvoc/shared';
 import { z } from 'zod';
@@ -228,7 +228,10 @@ documentsRouter.post(
   '/recordings/:id/documents/generate',
   h(async (req, res) => {
     const rec = await ownedRecording(req.user!.id, String(req.params.id));
-    const p = parse(generateDocumentSchema, req.body);
+    const { type } = parse(generateDocumentSchema.pick({ type: true }), req.body);
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, select: { preferences: true } });
+    const defaults = resolveGenerationPreferences((user.preferences as { generation?: unknown } | null)?.generation);
+    const p = parse(generateDocumentSchema, { ...(type === 'SUMMARY' ? defaults.summary : defaults.studySheet), ...req.body });
     if (rec.status !== 'COMPLETED') throw conflict('La transcription n’est pas terminée');
     await assertQuota(req.user!.id, 'llm');
     const existing = await prisma.document.findUnique({ where: { recordingId_type: { recordingId: rec.id, type: p.type } } });

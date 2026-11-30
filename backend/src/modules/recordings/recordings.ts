@@ -3,12 +3,13 @@ import { extname, join } from 'node:path';
 import express, { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import {
   ACCEPTED_AUDIO_EXTENSIONS, ACCEPTED_DOCUMENT_EXTENSIONS, createRecordingSchema, finalizeRecordingSchema, folderSchema,
-  normalizeForSearch, updateRecordingSchema,
+  normalizeForSearch, updateRecordingSchema, mergeRecordingsSchema,
 } from '@summyvoc/shared';
 import { env } from '../../config/env.js';
-import { HttpError, badRequest, conflict, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
+import { HttpError, badRequest, conflict, h, logger, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { assertStorage } from '../storage/storage.js';
 import { enqueue, kick, resumeNow } from '../jobs/queue.js';
@@ -37,6 +38,59 @@ const ACCEPTED_EXTENSIONS: readonly string[] = [...ACCEPTED_AUDIO_EXTENSIONS, ..
 const isDocumentExt = (ext: string) => (ACCEPTED_DOCUMENT_EXTENSIONS as readonly string[]).includes(ext);
 
 /* ----------------------------- list / CRUD ----------------------------- */
+recordingsRouter.post('/merge', h(async (req, res) => {
+  const d = parse(mergeRecordingsSchema, req.body);
+  const userId = req.user!.id;
+  await assertStorage(userId);
+  const recording = await prisma.$transaction(async (tx) => {
+    // Lock in a stable order: two concurrent merges/deletions must not partially consume their sources.
+    await tx.$queryRaw`SELECT id FROM "Recording" WHERE "userId" = ${userId}
+      AND id IN (${Prisma.join([...d.recordingIds].sort())}) ORDER BY id FOR UPDATE`;
+    const sources = await tx.recording.findMany({ where: { userId, id: { in: d.recordingIds } }, include: { segments: { orderBy: { position: 'asc' } } } });
+    if (sources.length !== d.recordingIds.length) throw notFound('Transcription introuvable');
+    const ordered = d.recordingIds.map((id) => sources.find((r) => r.id === id)!);
+    if (ordered.some((r) => r.status !== 'COMPLETED' || r.source === 'DOCUMENT' || r.segments.length === 0)) {
+      throw conflict('Choisissez des transcriptions audio terminées et non vides');
+    }
+    if (await tx.processingJob.count({ where: { recordingId: { in: d.recordingIds }, status: { in: ['QUEUED', 'RUNNING', 'WAITING_QUOTA'] } } })) {
+      throw conflict('Attendez la fin des traitements associés avant de fusionner');
+    }
+    const first = ordered[0]!;
+    const tags = [...new Set(ordered.flatMap((r) => r.tags))].slice(0, 20);
+    let offset = 0;
+    const provenance: { id: string; title: string; offsetSec: number }[] = [];
+    const segments: { position: number; startSec: number; endSec: number; text: string; searchText: string; speaker: string | null }[] = [];
+    for (const source of ordered) {
+      provenance.push({ id: source.id, title: source.title, offsetSec: offset });
+      for (const segment of source.segments) segments.push({
+        position: segments.length, startSec: offset + segment.startSec, endSec: offset + segment.endSec,
+        text: segment.text, searchText: normalizeForSearch(segment.text), speaker: segment.speaker,
+      });
+      offset += source.segments.reduce((end, s) => Math.max(end, s.endSec), source.durationSec);
+    }
+    const merged = await tx.recording.create({ data: {
+      userId, title: d.title, status: 'COMPLETED', source: 'IMPORT', durationSec: offset,
+      folderId: first.folderId, language: ordered.every((r) => r.language === first.language) ? first.language : null,
+      tags, searchText: recSearchText(d.title, tags), glossary: cleanGlossary(ordered.map((r) => r.glossary).join(', ')),
+      metadata: { kind: 'merged', mergedFrom: provenance },
+    } });
+    // Batch inserts keep large transcripts below Postgres's bind-parameter limit.
+    for (let i = 0; i < segments.length; i += 1000) await tx.transcriptSegment.createMany({
+      data: segments.slice(i, i + 1000).map((s) => ({ ...s, recordingId: merged.id })),
+    });
+    if (d.deleteOriginals) {
+      // These use arrays of IDs rather than foreign keys; remove dependents instead of leaving broken citations.
+      await tx.quiz.deleteMany({ where: { userId, recordingIds: { hasSome: d.recordingIds } } });
+      await tx.chatConversation.deleteMany({ where: { userId, recordingIds: { hasSome: d.recordingIds } } });
+      await tx.recording.deleteMany({ where: { userId, id: { in: d.recordingIds } } });
+    }
+    return merged;
+  }, { timeout: 30_000, isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  // Cloud cleanup follows the commit: a failure here must never roll back or hide a successful merge.
+  if (d.deleteOriginals) for (const id of d.recordingIds) await removeRecordingDir(id).catch((e) => logger.warn({ recordingId: id, err: (e as Error).message }, 'merge source cleanup failed'));
+  res.status(201).json({ recording });
+}));
+
 recordingsRouter.get(
   '/',
   h(async (req, res) => {

@@ -63,6 +63,7 @@ export function SourcePicker({ value, onChange }: { value: string[]; onChange: (
 
   const recRow = (r: SourceRec, depth: number) => (
     <label key={r.id} className="flex cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 text-sm hover:bg-sunken" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
+      <span className="size-4 shrink-0" aria-hidden />
       <input type="checkbox" className="accent-[var(--accent)]" checked={selected.has(r.id)} onChange={() => toggleRec(r.id)} />
       <FileText className="size-3.5 shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1 truncate">{r.title}</span>
@@ -92,7 +93,7 @@ export function SourcePicker({ value, onChange }: { value: string[]; onChange: (
   const none = data.recordings.length === 0;
   const allIds = data.recordings.filter(matches).map((r) => r.id);
   return (
-    <div className="mb-5">
+    <div data-tour="chat-sources" className="mb-5">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm font-medium">Choisissez les sources : un ou plusieurs dossiers, ou des fichiers <span className="font-normal text-muted">({value.length}/{max})</span></p>
         <Button size="sm" disabled={none} onClick={() => apply(allIds, true)}>Tout sélectionner</Button>

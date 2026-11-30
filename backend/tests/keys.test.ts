@@ -9,7 +9,8 @@ vi.hoisted(() => {
 import { beforeEach, beforeAll, describe, expect, it } from 'vitest';
 import { HttpError } from '../src/shared/core.js';
 import { groqKeys, parseKeys, resetKeyState } from '../src/modules/ai/keys.js';
-import { acquire, resetLimiterState, snapshot } from '../src/modules/ai/limiter.js';
+import { acquire, recordHeaders, resetLimiterState, snapshot } from '../src/modules/ai/limiter.js';
+import { env } from '../src/config/env.js';
 import { chatComplete } from '../src/modules/transcription/groq.js';
 import { addResponder, fetchLog, installNetworkStubs, json, login, makeUser, prisma, resetDb } from './helpers.js';
 
@@ -34,6 +35,7 @@ beforeEach(async () => {
   resetKeyState();
   fetchLog.length = 0;
   await prisma.usageLog.deleteMany();
+  await prisma.providerRateInfo.deleteMany();
 });
 
 describe('lecture des clés', () => {
@@ -123,6 +125,26 @@ describe('bascule quand une clé est saturée', () => {
 });
 
 describe('quota total = somme des quotas de chaque clé', () => {
+  it('attribue les mesures Groq à chaque clé et conserve cette attribution après réordonnancement', async () => {
+    const [alpha, beta] = keyIds();
+    await recordHeaders(TURBO, new Headers({ 'x-ratelimit-limit-requests': '2000', 'x-ratelimit-remaining-requests': '1993' }), alpha);
+    await recordHeaders(TURBO, new Headers({ 'x-ratelimit-limit-requests': '2000', 'x-ratelimit-remaining-requests': '1888' }), beta);
+    const before = (await snapshot()).find((m) => m.model === TURBO)!;
+    expect(before.perKey.map((k) => k.reported?.remainingRequestsDay ?? null)).toEqual([1993, 1888, null]);
+    const original = env.GROQ_API_KEYS;
+    try {
+      env.GROQ_API_KEYS = 'gsk_key_beta,gsk_key_alpha,gsk_key_gamma';
+      const after = (await snapshot()).find((m) => m.model === TURBO)!;
+      expect(after.perKey.map((k) => k.reported?.remainingRequestsDay ?? null)).toEqual([1888, 1993, null]);
+    } finally { env.GROQ_API_KEYS = original; }
+  });
+
+  it('ne présente pas une ancienne mesure sans identifiant comme la mesure réelle d’une clé', async () => {
+    await prisma.providerRateInfo.create({ data: { model: TURBO, remainingRequestsDay: 1234 } });
+    const m = (await snapshot()).find((s) => s.model === TURBO)!;
+    expect(m.perKey.every((k) => k.reported === null)).toBe(true);
+  });
+
   it('les limites affichées sont multipliées par le nombre de clés, l’usage est cumulé', async () => {
     const [alpha, beta] = keyIds();
     await prisma.usageLog.createMany({ data: [

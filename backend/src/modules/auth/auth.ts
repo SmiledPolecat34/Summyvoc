@@ -2,7 +2,7 @@ import argon2 from 'argon2';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod';
-import { CONSENT_VERSION, changePasswordSchema, loginSchema, type Role } from '@summyvoc/shared';
+import { CONSENT_VERSION, changePasswordSchema, generationPreferencesSchema, loginSchema, type Role } from '@summyvoc/shared';
 import { env, isProd } from '../../config/env.js';
 import {
   HttpError, badPassword, badRequest, forbidden, h, hashToken, logger, newToken, parse, prisma, resolveLimits, unauthorized, usageToday,
@@ -271,7 +271,7 @@ authRouter.patch(
   requireAuth,
   h(async (req, res) => {
     // Only these keys can be set by the client; consent has its own endpoint. Values are merged, never replaced.
-    const patch = parse(z.object({ tutorialDone: z.boolean().optional() }), req.body);
+    const patch = parse(z.object({ tutorialDone: z.boolean().optional(), generation: generationPreferencesSchema.optional() }), req.body);
     const cur = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, select: { preferences: true } });
     const u = await prisma.user.update({ where: { id: req.user!.id }, data: { preferences: { ...(cur.preferences as object), ...patch } } });
     res.json({ preferences: u.preferences });

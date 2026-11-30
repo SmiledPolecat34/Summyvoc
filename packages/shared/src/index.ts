@@ -21,6 +21,28 @@ export const STUDY_LEVELS = ['concise', 'intermediate', 'in-depth'] as const;
 export const QUESTION_TYPES = ['mcq_single', 'mcq_multi', 'true_false', 'open', 'cloze'] as const;
 export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
 
+const summaryDefaultsSchema = z.object({
+  kind: z.enum(SUMMARY_KINDS).default('general'),
+  length: z.enum(SUMMARY_LENGTHS).default('medium'),
+  tone: z.enum(SUMMARY_TONES).default('neutral'),
+  language: z.string().trim().min(2).max(40).default('français'),
+  instructions: z.string().max(2000).default(''),
+});
+const studyDefaultsSchema = z.object({
+  level: z.enum(STUDY_LEVELS).default('intermediate'),
+  language: z.string().trim().min(2).max(40).default('français'),
+  instructions: z.string().max(2000).default(''),
+});
+export const generationPreferencesSchema = z.object({
+  summary: summaryDefaultsSchema.default(() => summaryDefaultsSchema.parse({})),
+  studySheet: studyDefaultsSchema.default(() => studyDefaultsSchema.parse({})),
+});
+export type GenerationPreferences = z.infer<typeof generationPreferencesSchema>;
+export const resolveGenerationPreferences = (value: unknown): GenerationPreferences => {
+  const parsed = generationPreferencesSchema.safeParse(value);
+  return parsed.success ? parsed.data : generationPreferencesSchema.parse({});
+};
+
 /** Suites évidentes (clavier, séquences, mots courants) : refusées même si la complexité est respectée. */
 const PREDICTABLE = ['qwerty', 'azerty', 'qwertz', '123456', '654321', 'abcdef', 'password', 'motdepasse', 'azertyuiop', '000000', '111111', 'aaaaaa'];
 export const isPredictablePassword = (v: string) => {
@@ -94,6 +116,13 @@ export const updateRecordingSchema = z.object({
   folderId: z.string().nullable().optional(),
   favorite: z.boolean().optional(),
   tags: z.array(z.string().min(1).max(40)).max(20).optional(),
+});
+
+export const mergeRecordingsSchema = z.object({
+  recordingIds: z.array(z.string().min(1).max(100)).min(2, 'Choisissez au moins deux transcriptions').max(50, '50 transcriptions maximum par fusion')
+    .refine((ids) => new Set(ids).size === ids.length, 'Choisissez des transcriptions différentes'),
+  title: z.string().trim().min(1).max(200),
+  deleteOriginals: z.boolean().default(false),
 });
 
 export const finalizeRecordingSchema = z.object({

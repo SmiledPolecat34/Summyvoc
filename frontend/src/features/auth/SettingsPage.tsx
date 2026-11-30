@@ -7,6 +7,7 @@ import { errMsg, useAuth, useTheme, useToast } from '../../hooks/core';
 import { Check, X } from 'lucide-react';
 import { Button, Dialog, Field, PageHeader, Select, PasswordInput } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
+import { GenerationPreferencesPanel } from './GenerationPreferencesPanel';
 
 export default function SettingsPage() {
   const { me, refresh, logout } = useAuth();
@@ -55,6 +56,8 @@ export default function SettingsPage() {
         <h2 className="mb-3 font-semibold">Apparence</h2>
         <Field label="Thème"><Select value={theme} onChange={(e) => setTheme(e.target.value as 'light' | 'dark' | 'system')}><option value="system">Selon le système</option><option value="light">Clair</option><option value="dark">Sombre</option></Select></Field>
       </section>
+
+      {me && <GenerationPreferencesPanel key={me.user.id} saved={me.user.preferences?.generation} />}
 
       <section className="mb-10">
         <h2 className="mb-3 font-semibold">Mot de passe</h2>

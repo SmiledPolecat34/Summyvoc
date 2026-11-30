@@ -1,34 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Eye, EyeOff, Pencil, RefreshCw, Sparkles } from 'lucide-react';
-import { SUMMARY_KINDS } from '@summyvoc/shared';
+import { SUMMARY_KINDS, resolveGenerationPreferences, type GenerationPreferences } from '@summyvoc/shared';
 import { ApiError, api } from '../../services/api';
 import type { Doc } from '../../services/types';
-import { errMsg, useToast } from '../../hooks/core';
+import { errMsg, useAuth, useToast } from '../../hooks/core';
 import { useRunJob } from '../../hooks/jobs';
 import { Button, Dialog, EmptyState, Field, Input, JobProgress, Select, Skeleton, Textarea } from '../../components/ui';
 import { Markdown } from '../../components/Markdown';
 import { DocEditor } from './DocEditor';
 import { hasAnswers, hideAnswers } from './answers';
+import { KIND_LABEL } from './generationLabels';
 
-const KIND_LABEL: Record<string, string> = {
-  meeting: 'Réunion professionnelle', daily: 'Daily meeting', interview: 'Entretien', lecture: 'Cours universitaire', training: 'Formation', video: 'Vidéo',
-  podcast: 'Podcast', brainstorming: 'Brainstorming', notes: 'Notes personnelles', general: 'Résumé général', custom: 'Format personnalisé',
-};
+type DocumentTabProps = { recordingId: string; type: 'SUMMARY' | 'STUDY_SHEET'; ready: boolean };
+export function DocumentTab(props: DocumentTabProps) {
+  const { me, loading } = useAuth();
+  if (loading) return <Skeleton className="h-48 w-full" />;
+  return <DocumentContent key={`${me?.user.id}:${props.recordingId}:${props.type}`} {...props} defaults={resolveGenerationPreferences(me?.user.preferences?.generation)} />;
+}
 
-export function DocumentTab({ recordingId, type, ready }: { recordingId: string; type: 'SUMMARY' | 'STUDY_SHEET'; ready: boolean }) {
+function DocumentContent({ recordingId, type, ready, defaults }: DocumentTabProps & { defaults: GenerationPreferences }) {
   const qc = useQueryClient();
   const toast = useToast();
   const isSummary = type === 'SUMMARY';
   const q = useQuery({ queryKey: ['documents', recordingId], queryFn: () => api<{ documents: Doc[] }>(`/recordings/${recordingId}/documents`) });
   const doc = q.data?.documents.find((d) => d.type === type);
 
-  const [kind, setKind] = useState('general');
-  const [language, setLanguage] = useState('français');
-  const [length, setLength] = useState('medium');
-  const [tone, setTone] = useState('neutral');
-  const [level, setLevel] = useState('intermediate');
-  const [instructions, setInstructions] = useState('');
+  const selectedDefaults = isSummary ? defaults.summary : defaults.studySheet;
+  const [kind, setKind] = useState<string>(defaults.summary.kind);
+  const [language, setLanguage] = useState(selectedDefaults.language);
+  const [length, setLength] = useState<string>(defaults.summary.length);
+  const [tone, setTone] = useState<string>(defaults.summary.tone);
+  const [level, setLevel] = useState<string>(defaults.studySheet.level);
+  const [instructions, setInstructions] = useState(selectedDefaults.instructions);
   const [editing, setEditing] = useState(false);
   const [showAnswers, setShowAnswers] = useState(true);
   const [draft, setDraft] = useState('');
@@ -41,7 +45,7 @@ export function DocumentTab({ recordingId, type, ready }: { recordingId: string;
 
   const generate = async (force = false) => {
     try {
-      await job.start(() => api(`/recordings/${recordingId}/documents/generate`, { body: { type, kind, language, length, tone, level, instructions: instructions || undefined, force } }));
+      await job.start(() => api(`/recordings/${recordingId}/documents/generate`, { body: { type, kind, language, length, tone, level, instructions, force } }));
       setConfirm(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'EDITED') setConfirm(true);

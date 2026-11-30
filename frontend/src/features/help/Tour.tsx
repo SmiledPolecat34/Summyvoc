@@ -29,34 +29,41 @@ const STEPS: Step[] = [
   { id: 'test', title: 'Prévenir, tester, démarrer', target: 'record-consent', route: '/record', body: ['Cochez que les participants sont informés (obligatoire), puis utilisez « Tester l’audio » : la forme d’onde bouge si le son arrive bien.', 'Pendant l’enregistrement, l’audio est sauvegardé en continu ; vous pouvez mettre en pause.'] },
   { id: 'import', title: 'Ou importer un fichier', target: 'nav-import', advanceOnRoute: '/import', route: '/record', action: 'Cliquez sur « Importer un fichier ».', body: ['Un enregistrement existant (audio ou vidéo) peut être déposé à la place.'] },
   { id: 'drop', title: 'Glisser-déposer', target: 'import-drop', route: '/import', body: ['Déposez vos fichiers ici (MP3, WAV, M4A, MP4, MOV…). Seul le son est utilisé, et le traitement continue en arrière-plan.'] },
-  { id: 'library', title: 'Suivre vos transcriptions', target: 'nav-recordings', advanceOnRoute: '/recordings', route: '/import', action: 'Cliquez sur « Mes transcriptions ».', body: ['Chaque enregistrement passe par : En attente → En traitement → Terminé.', 'Si le quota gratuit du service d’IA est atteint, le statut devient « Quota atteint » : la transcription reprend toute seule, sans perdre ce qui est déjà fait.'] },
+  { id: 'library', title: 'Suivre vos transcriptions', target: 'nav-recordings', advanceOnRoute: '/recordings', route: '/import', action: 'Cliquez sur « Mes transcriptions ».', body: ['Chaque enregistrement passe par : En attente → En traitement → Terminé.', 'Si un quota du service d’IA est atteint, le traitement reprend automatiquement à l’heure prévue, en conservant les morceaux déjà transcrits.'] },
+  { id: 'merge', title: 'Fusionner plusieurs transcriptions', target: 'recordings-merge', route: '/recordings', body: ['Cochez au moins deux transcriptions audio terminées, même sur plusieurs pages, puis cliquez sur « Fusionner ».', 'Dans la fenêtre, glissez les poignées à six points pour choisir l’ordre. Les horodatages sont recalculés sans nouvel appel IA. Les originales sont conservées par défaut ; leur suppression nécessite une confirmation.'] },
   { id: 'open', title: 'Ouvrir un enregistrement', target: 'rec-first', advanceOnRoute: '/recordings/', route: '/recordings', needsRecording: true, action: 'Cliquez sur un enregistrement.', body: ['Chaque enregistrement a sa propre page avec tous les outils.'] },
   { id: 'tabs', title: 'Les onglets d’un enregistrement', target: 'rec-tabs', route: '/recordings/', needsRecording: true, body: ['Transcription (modifiable et recherchable), Compte rendu, Fiche de révision, Quiz, Flashcards, Chat IA avec citations, Versions et Exports (PDF, Word, Markdown, Notion…).', 'Régénérer un document ne perd jamais votre travail : les versions sont conservées.'] },
+  { id: 'preferences', title: 'Vos préférences de génération', target: 'generation-preferences', route: '/settings', body: ['Choisissez vos valeurs par défaut : type de compte rendu, longueur, ton, langue, niveau de détail des fiches et instructions personnalisées.', 'Cliquez sur « Enregistrer les préférences » pour les retrouver sur vos appareils. Chaque génération peut utiliser d’autres options, sans changer vos préférences ni les documents existants.'] },
+  { id: 'folders', title: 'Organiser vos cours et réunions', target: 'nav-folders', route: '/folders', body: ['Créez des dossiers et des sous-dossiers pour regrouper vos enregistrements. Chaque niveau est décalé vers la droite pour montrer sa place dans l’arborescence.'] },
+  { id: 'chat-sources', title: 'Discuter avec plusieurs sources', target: 'chat-sources', route: '/chat', body: ['Sélectionnez des transcriptions ou cochez un dossier pour inclure son contenu et ses sous-dossiers, dans la limite affichée.', 'Le chat répond à partir des sources sélectionnées et fournit des citations pour revenir au passage concerné.'] },
+  { id: 'jobs', title: 'Comprendre un traitement en attente', target: 'nav-jobs', route: '/jobs', body: ['La page « Traitements » donne l’étape, la progression, les erreurs et l’heure de reprise après une pause quota.', 'La préparation d’un long audio peut prendre plusieurs minutes. Après un redémarrage, le serveur peut devoir la refaire sans perdre les morceaux déjà transcrits.'] },
+  { id: 'storage', title: 'Gérer votre stockage', target: 'nav-storage', route: '/storage', body: ['Le stockage des textes (transcriptions, documents, quiz…) et celui des fichiers audio ont des limites distinctes.', 'Consultez les tailles et la date d’expiration des audios. Supprimer une copie audio depuis le stockage ne supprime pas sa transcription ; supprimer un enregistrement efface aussi ses contenus associés.'] },
   { id: 'search', title: 'Tout retrouver en un geste', target: 'nav-search', route: undefined, body: ['Ctrl + K ouvre la recherche globale : titres, transcriptions, comptes rendus, fiches. Les accents et la casse sont ignorés, avec filtres par type, langue et date.'] },
-  { id: 'quota', title: 'Vos limites du jour', target: 'quota', body: ['Le service d’IA gratuit a des quotas. Ces jauges montrent votre allocation du jour ; le détail des quotas partagés est sur l’accueil.'] },
-  { id: 'help', title: 'Besoin d’aide ?', target: 'nav-help', body: ['« Aide et FAQ » contient les réponses, les documents légaux et le bouton pour relancer ce tutoriel.', 'Vous êtes prêt : bon enregistrement !'] },
+  { id: 'quota', title: 'Lire les quotas et les mesures par clé', target: 'ai-quotas', route: '/', body: ['Les durées audio s’affichent en heures et minutes. La capacité utilisable tient compte de la marge de sécurité : le « reste » total peut inclure cette réserve.', 'Ouvrez le détail par clé pour séparer les estimations locales des dernières mesures renvoyées par Groq. Le solde audio reste une estimation quand le fournisseur ne le communique pas.'] },
+  { id: 'report', title: 'Signaler un problème ou proposer une idée', target: 'nav-report', route: '/report', body: ['Choisissez le type de demande et décrivez ce qui se passe, l’étape concernée et le résultat attendu.', 'Envoyez votre message depuis cette page. Ne copiez jamais de mot de passe ni de clé API dans le signalement. Le tutoriel n’envoie rien automatiquement.'] },
+  { id: 'help', title: 'Besoin d’aide ?', target: 'nav-help', route: '/help', body: ['« Aide et FAQ » contient les réponses, les documents légaux et le bouton pour relancer ce tutoriel.', 'Vous êtes prêt : bon enregistrement !'] },
 ];
 
-/** Resolves once the element exists (pages render lazily); gives up after `ms` so the step falls back to a centered card. */
+/** Follows the target as lazy pages render and scroll; missing targets use a centered card. */
 function useTargetRect(target: string | undefined, active: boolean) {
-  const [rect, setRect] = useState<DOMRect | null>(null);
+  const [rect, setRect] = useState<{ target: string; rect: DOMRect | null } | null>(null);
   useEffect(() => {
     if (!active || !target) return;
     let raf = 0;
-    let last = '';
+    let last: string | undefined;
     let scrolled = false;
     const tick = () => {
       const el = document.querySelector<HTMLElement>(`[data-tour="${target}"]`);
       const r = el && el.getClientRects().length ? el.getBoundingClientRect() : null;
       if (el && r && !scrolled) { scrolled = true; el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
       const key = r ? `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)}` : '';
-      if (key !== last) { last = key; setRect(r); }
+      if (key !== last) { last = key; setRect({ target, rect: r }); }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [target, active]);
-  return target ? rect : null;
+  return target && rect?.target === target ? rect.rect : null;
 }
 
 export function Tour({ open, onClose, setNavOpen }: { open: boolean; onClose: () => void; setNavOpen: (v: boolean) => void }) {
@@ -82,7 +89,7 @@ function TourRun({ onClose, setNavOpen }: { onClose: () => void; setNavOpen: (v:
 
   // Bring the user to the page the step is about (the tour is a guide, not a slideshow).
   useEffect(() => {
-    if (!step.route || onRoute(step.route)) return;
+    if (!step.route || onRoute(step.route) || (step.advanceOnRoute && onRoute(step.advanceOnRoute))) return;
     if (step.route === '/recordings/') { if (first) nav(`/recordings/${first.id}`); return; }
     nav(step.route);
   }, [step, onRoute, nav, first]);
