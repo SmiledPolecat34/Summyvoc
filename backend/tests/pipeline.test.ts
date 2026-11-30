@@ -87,6 +87,10 @@ describe('import → transcription', () => {
     const langs = fetchLog.filter((f) => f.url.includes('audio/transcriptions')).slice(-3).map((f) => (f.body as FormData).get('language'));
     expect(langs[1]).toBe('fr');
     expect(langs[2]).toBe('fr');
+    // Quota counts the actual 240 + 240 + 180 seconds, never 660 seconds for EACH piece.
+    const { userId } = await prisma.recording.findUniqueOrThrow({ where: { id } });
+    const usage = await prisma.usageLog.findMany({ where: { userId, kind: 'transcription' }, orderBy: { createdAt: 'desc' }, take: 3 });
+    expect(usage.reduce((sum, row) => sum + row.audioSeconds, 0)).toBeCloseTo(660, 0);
   }, 180_000);
 
   it('enregistrement en direct : chunks progressifs, reprise idempotente, finalisation', async () => {

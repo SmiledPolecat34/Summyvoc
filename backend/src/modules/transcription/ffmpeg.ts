@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { env } from '../../config/env.js';
@@ -19,11 +19,12 @@ function resolveFfmpeg(): string {
   return 'ffmpeg';
 }
 
-function run(bin: string, args: string[]): Promise<string> {
+function run(bin: string, args: string[], onStderr?: (text: string) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
     p.stderr.on('data', (d: Buffer) => {
+      onStderr?.(d.toString());
       err = (err + d.toString()).slice(-4000);
     });
     p.on('error', reject);
@@ -105,7 +106,7 @@ export function planCuts(total: number, silences: { start: number; end: number }
   return cuts;
 }
 
-interface Marker { v: 2; seg: number; offsets: number[] }
+interface Marker { v: 3; seg: number; offsets: number[] }
 
 /**
  * Extracts ONLY the audio track (video is discarded) as 16 kHz mono FLAC (lossless: the compression of the old 32 kbps MP3
@@ -113,24 +114,53 @@ interface Marker { v: 2; seg: number; offsets: number[] }
  * SEGMENT_SECONDS at the nearest pause. Each piece stays far below Groq's request size limit.
  * Returns pieces with their start offset so timestamps can be re-based on the original timeline.
  */
-export async function extractAndSplit(input: string, outDir: string): Promise<{ path: string; offsetSec: number }[]> {
+export async function extractAndSplit(input: string, outDir: string, onStep?: (step: string) => Promise<void>): Promise<{ path: string; offsetSec: number }[]> {
   await mkdir(outDir, { recursive: true });
   const marker = join(outDir, '.ready');
   const bin = resolveFfmpeg();
+  let previous: Partial<Marker> | undefined;
+  try { previous = JSON.parse(await readFile(marker, 'utf-8')) as Partial<Marker>; } catch { /* no valid cache */ }
   // Pieces from a previous (paused/interrupted) attempt are reused: no need to re-extract the audio.
-  if (!existsSync(marker)) {
-    for (const f of await readdir(outDir)) await rm(join(outDir, f), { force: true });
+  // v2 used stream-copy: every FLAC inherited the FULL source duration, inflating quota usage per piece.
+  if (previous?.v !== 3) {
+    // Keep the old manifest until success, so an interrupted upgrade still knows the saved cut boundaries.
+    for (const f of await readdir(outDir)) if (f !== '.ready') await rm(join(outDir, f), { force: true });
     const full = join(outDir, 'full.flac');
-    await run(bin, ['-y', '-i', input, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-af', 'highpass=f=80', '-c:a', 'flac', full]);
+    await onStep?.('Préparation de l’audio : extraction du son et repérage des silences');
+    // Detect pauses in the same pass as extraction. Decoding full.flac a second time is costly on Render Free.
+    const silences: { start: number; end: number }[] = [];
+    let pending: number | null = null;
+    let rest = '';
+    await run(bin, ['-y', '-i', input, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-af', 'highpass=f=80,silencedetect=noise=-35dB:d=0.4', '-c:a', 'flac', full], (text) => {
+      const lines = (rest + text).split(/\r?\n/);
+      rest = lines.pop() ?? '';
+      for (const line of lines) {
+        const a = line.match(/silence_start: (-?\d+\.?\d*)/);
+        if (a) pending = Math.max(0, Number(a[1]));
+        const b = line.match(/silence_end: (-?\d+\.?\d*)/);
+        if (b && pending !== null) { silences.push({ start: pending, end: Number(b[1]) }); pending = null; }
+      }
+    });
+    await onStep?.('Préparation de l’audio : découpage en morceaux');
     const total = await probeDuration(full);
-    const cuts = total > SEGMENT_SECONDS ? planCuts(total, await scanSilences(full), SEGMENT_SECONDS) : [];
+    // Keep old cut boundaries when upgrading a paused job: persisted transcript timestamps depend on them.
+    const cuts = Array.isArray(previous?.offsets) ? previous.offsets.slice(1)
+      : total > SEGMENT_SECONDS ? planCuts(total, silences, SEGMENT_SECONDS) : [];
     await run(bin, [
       '-y', '-i', full, '-c', 'copy', '-f', 'segment', '-reset_timestamps', '1',
       ...(cuts.length ? ['-segment_times', cuts.join(',')] : ['-segment_time', '100000']),
       join(outDir, 'part_%04d.flac'),
     ]);
+    // The segment muxer also carries cumulative sample counts when encoding FLAC directly.
+    // Each piece needs its own encoder so STREAMINFO stores its actual sample count.
+    for (const file of (await readdir(outDir)).filter((f) => /^part_\d+\.flac$/.test(f)).sort()) {
+      const path = join(outDir, file);
+      const fixed = `${path}.fixed.flac`;
+      await run(bin, ['-y', '-i', path, '-c:a', 'flac', fixed]);
+      await rename(fixed, path);
+    }
     await rm(full, { force: true }); // the pieces are all that is needed from here on
-    const m: Marker = { v: 2, seg: SEGMENT_SECONDS, offsets: [0, ...cuts] };
+    const m: Marker = { v: 3, seg: SEGMENT_SECONDS, offsets: [0, ...cuts] };
     await writeFile(marker, JSON.stringify(m));
   }
   const files = (await readdir(outDir)).filter((f) => f.startsWith('part_')).sort();

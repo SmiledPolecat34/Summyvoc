@@ -114,7 +114,12 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
   const partsDir = join(recordingDir(recordingId), 'parts');
   let parts;
   try {
-    parts = await extractAndSplit(payload.sourcePath, partsDir);
+    const started = Date.now();
+    parts = await extractAndSplit(payload.sourcePath, partsDir, async (step) => {
+      await ctx.progress(Math.max(2, job.progress), { step });
+      logger.info({ jobId: job.id, recordingId, step, elapsedMs: Date.now() - started }, 'audio preparation step');
+    });
+    logger.info({ jobId: job.id, recordingId, pieces: parts.length, elapsedMs: Date.now() - started }, 'audio preparation completed');
   } catch (e) {
     logger.warn({ recordingId, err: (e as Error).message.slice(0, 200) }, 'ffmpeg failed');
     throw new PermanentError('Fichier audio illisible ou format non pris en charge.', 'BAD_MEDIA');
