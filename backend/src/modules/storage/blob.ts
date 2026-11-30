@@ -1,0 +1,176 @@
+import { createReadStream, createWriteStream } from 'node:fs';
+import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname } from 'node:path';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
+import { env } from '../../config/env.js';
+import { logger } from '../../shared/core.js';
+
+/**
+ * Stockage durable de l'audio source (Cloudflare R2, compatible S3).
+ *
+ * Le disque de Render est éphémère : sans cela, un redémarrage, un déploiement ou une mise en veille efface l'audio avant
+ * la fin de la transcription. L'objet n'est conservé que le temps du traitement : il est supprimé dès que la transcription
+ * est terminée, ou que l'enregistrement est supprimé (voir `removeRecordingDir`).
+ *
+ * Tout est optionnel : sans variables R2_*, rien ne change (disque local seul). Une panne de R2 n'interrompt jamais un
+ * traitement : la sauvegarde est un filet de sécurité, jamais un point de passage obligé.
+ */
+export interface BlobStore {
+  put(key: string, source: string | Buffer): Promise<void>;
+  /** Télécharge l'objet dans un fichier ; `false` s'il n'existe pas. */
+  get(key: string, dest: string): Promise<boolean>;
+  read(key: string): Promise<Buffer | null>;
+  exists(key: string): Promise<boolean>;
+  list(prefix: string): Promise<string[]>;
+  removePrefix(prefix: string): Promise<void>;
+}
+
+const isMissing = (e: unknown) => {
+  const x = e as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return x.name === 'NoSuchKey' || x.name === 'NotFound' || x.$metadata?.httpStatusCode === 404;
+};
+
+function s3Store(): BlobStore | null {
+  const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_ENDPOINT } = env;
+  if (!R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET || !(R2_ENDPOINT || R2_ACCOUNT_ID)) return null;
+  const client = new S3Client({
+    region: 'auto',
+    endpoint: R2_ENDPOINT ?? `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+    // R2 n'accepte pas les sommes de contrôle ajoutées par défaut par les versions récentes du SDK.
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+  });
+  const Bucket = R2_BUCKET;
+  const list = async (prefix: string) => {
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const out = await client.send(new ListObjectsV2Command({ Bucket, Prefix: prefix, ContinuationToken: token }));
+      for (const o of out.Contents ?? []) if (o.Key) keys.push(o.Key);
+      token = out.IsTruncated ? out.NextContinuationToken : undefined;
+    } while (token);
+    return keys;
+  };
+  return {
+    async put(key, source) {
+      const Body = typeof source === 'string' ? createReadStream(source) : source;
+      await new Upload({ client, params: { Bucket, Key: key, Body }, queueSize: 3, partSize: 8 * 1024 * 1024 }).done();
+    },
+    async get(key, dest) {
+      try {
+        const out = await client.send(new GetObjectCommand({ Bucket, Key: key }));
+        await mkdir(dirname(dest), { recursive: true });
+        await pipeline(out.Body as Readable, createWriteStream(dest));
+        return true;
+      } catch (e) {
+        if (isMissing(e)) return false;
+        throw e;
+      }
+    },
+    async read(key) {
+      try {
+        const out = await client.send(new GetObjectCommand({ Bucket, Key: key }));
+        return Buffer.from(await out.Body!.transformToByteArray());
+      } catch (e) {
+        if (isMissing(e)) return null;
+        throw e;
+      }
+    },
+    async exists(key) {
+      try {
+        await client.send(new HeadObjectCommand({ Bucket, Key: key }));
+        return true;
+      } catch (e) {
+        if (isMissing(e)) return false;
+        throw e;
+      }
+    },
+    list,
+    async removePrefix(prefix) {
+      const keys = await list(prefix);
+      for (let i = 0; i < keys.length; i += 1000) {
+        await client.send(new DeleteObjectsCommand({ Bucket, Delete: { Objects: keys.slice(i, i + 1000).map((Key) => ({ Key })), Quiet: true } }));
+      }
+    },
+  };
+}
+
+let store: BlobStore | null | undefined;
+const getStore = () => (store === undefined ? (store = s3Store()) : store);
+/** Remplace le stockage (tests) ; `null` le désactive. */
+export const setBlobStore = (s: BlobStore | null) => { store = s; };
+export const blobEnabled = () => Boolean(getStore());
+
+const safeId = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '');
+const prefixOf = (recordingId: string) => `recordings/${safeId(recordingId)}/`;
+const keyOf = (recordingId: string, name: string) => `${prefixOf(recordingId)}${name}`;
+const chunkKey = (recordingId: string, index: number) => keyOf(recordingId, `chunks/${String(index).padStart(8, '0')}`);
+
+const warn = (what: string, recordingId: string, e: unknown) => logger.warn({ recordingId, err: (e as Error).message?.slice(0, 200) }, `object storage: ${what}`);
+
+/** Copie l'audio source dans le stockage durable (sans effet s'il y est déjà ou si le stockage n'est pas configuré). */
+export async function backupSource(recordingId: string, sourcePath: string): Promise<void> {
+  const s = getStore();
+  if (!s) return;
+  try {
+    const key = keyOf(recordingId, basename(sourcePath));
+    if (!(await s.exists(key))) await s.put(key, sourcePath);
+  } catch (e) {
+    warn('sauvegarde de l’audio impossible', recordingId, e);
+  }
+}
+
+/** Sauvegarde un segment d'un enregistrement en direct (le fichier local peut disparaître avant la fin de la séance). */
+export async function backupChunk(recordingId: string, index: number, data: Buffer): Promise<void> {
+  const s = getStore();
+  if (!s) return;
+  await s.put(chunkKey(recordingId, index), data).catch((e) => warn('sauvegarde d’un segment impossible', recordingId, e));
+}
+
+/**
+ * Recrée le fichier source local depuis le stockage durable : l'objet complet s'il existe, sinon (enregistrement en direct)
+ * les segments remis bout à bout. `false` s'il n'y a rien à restaurer.
+ */
+export async function restoreSource(recordingId: string, sourcePath: string): Promise<boolean> {
+  const s = getStore();
+  if (!s) return false;
+  try {
+    if (await s.get(keyOf(recordingId, basename(sourcePath)), sourcePath)) return true;
+    const chunks = (await s.list(keyOf(recordingId, 'chunks/'))).sort();
+    if (!chunks.length || basename(sourcePath) !== 'live.webm') return false;
+    await mkdir(dirname(sourcePath), { recursive: true });
+    await writeFile(sourcePath, '');
+    for (const key of chunks) {
+      const part = await s.read(key);
+      if (!part) throw new Error(`segment manquant : ${key}`);
+      await appendFile(sourcePath, part);
+    }
+    return true;
+  } catch (e) {
+    await rm(sourcePath, { force: true }).catch(() => undefined); // jamais de fichier restauré à moitié
+    warn('restauration de l’audio impossible', recordingId, e);
+    return false;
+  }
+}
+
+/** L'audio peut-il être retrouvé dans le stockage durable ? */
+export async function blobAvailable(recordingId: string, sourcePath: string): Promise<boolean> {
+  const s = getStore();
+  if (!s) return false;
+  try {
+    return (await s.exists(keyOf(recordingId, basename(sourcePath)))) || (basename(sourcePath) === 'live.webm' && (await s.list(keyOf(recordingId, 'chunks/'))).length > 0);
+  } catch {
+    return false;
+  }
+}
+
+/** Supprime tout ce qui concerne l'enregistrement (fin de traitement, suppression, remplacement du fichier). */
+export async function removeRecordingBlobs(recordingId: string): Promise<void> {
+  const s = getStore();
+  if (!s) return;
+  await s.removePrefix(prefixOf(recordingId)).catch((e) => warn('suppression impossible', recordingId, e));
+}

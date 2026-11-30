@@ -50,6 +50,13 @@ const schema = z.object({
   TMP_DIR: z.string().optional(),
   /** URL publique du service (renseignée automatiquement par Render) : sert à empêcher la mise en veille pendant un traitement. */
   RENDER_EXTERNAL_URL: z.string().url().optional(),
+  /** Stockage durable de l'audio en cours de traitement (Cloudflare R2). Facultatif : sans ces variables, disque local seul. */
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_ACCESS_KEY_ID: z.string().optional(),
+  R2_SECRET_ACCESS_KEY: z.string().optional(),
+  R2_BUCKET: z.string().optional(),
+  /** Remplace l'adresse déduite de R2_ACCOUNT_ID (autre service compatible S3, MinIO en local...). */
+  R2_ENDPOINT: z.string().url().optional(),
 });
 
 const parsed = schema.safeParse(process.env);

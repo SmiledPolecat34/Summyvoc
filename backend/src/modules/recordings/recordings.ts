@@ -13,6 +13,7 @@ import { requireAuth } from '../auth/auth.js';
 import { assertStorage } from '../storage/storage.js';
 import { enqueue, kick, resumeNow } from '../jobs/queue.js';
 import { retryFailedJob } from '../jobs/retry.js';
+import { backupChunk, removeRecordingBlobs, restoreSource } from '../storage/blob.js';
 import { probeDuration } from '../transcription/ffmpeg.js';
 import { ensureRecordingDir, recordingDir, removeRecordingDir } from '../transcription/handler.js';
 import { cleanGlossary } from '../transcription/quality.js';
@@ -163,7 +164,11 @@ recordingsRouter.post(
     const bytes = (meta.bytes ?? 0) + body.length;
     if (bytes > MAX_BYTES) throw badRequest(`Enregistrement trop volumineux (max ${env.MAX_UPLOAD_SIZE_MB} Mo)`);
     const dir = await ensureRecordingDir(rec.id);
-    await appendFile(join(dir, 'live.webm'), body);
+    const livePath = join(dir, 'live.webm');
+    // Le fichier a disparu en cours de séance (redémarrage) : on le reconstitue depuis les segments sauvegardés, au lieu d'en recommencer un tronqué.
+    if (expected > 0 && !(await stat(livePath).catch(() => null))) await restoreSource(rec.id, livePath);
+    await appendFile(livePath, body);
+    await backupChunk(rec.id, index, body);
     await prisma.recording.update({ where: { id: rec.id }, data: { metadata: { ...meta, chunks: expected + 1, bytes, ext: 'webm' } } });
     res.json({ received: expected + 1 });
   }),
@@ -348,6 +353,7 @@ recordingsRouter.post(
     }
     const last = await prisma.processingJob.findFirst({ where: { recordingId: rec.id, type: 'TRANSCRIBE' }, orderBy: { createdAt: 'desc' } });
     const prev = (last?.result ?? {}) as { donePieces?: number; totalSec?: number; srcBytes?: number };
+    await removeRecordingBlobs(rec.id); // l'ancienne copie durable ne doit jamais masquer le nouveau fichier
     const sourcePath = await adoptFile(rec.id, file);
     // Même fichier que celui perdu (même durée et même taille) : on garde les morceaux déjà transcrits et on reprend à la suite.
     // Sinon (autre fichier, ou aucune empreinte connue), on repart de zéro pour ne jamais mélanger deux sources.
