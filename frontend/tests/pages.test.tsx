@@ -314,6 +314,42 @@ describe('stockage', () => {
     // « Tout désélectionner » remet tout à zéro
   });
 
+  it('stockage cloud : liste l’audio en attente, alerte à la limite, et ne libère qu’après confirmation', async () => {
+    const cloud = {
+      enabled: true, usedBytes: 1_153_434, limitBytes: MB, serviceUsedPct: 85,
+      items: [
+        { recordingId: 'r3', title: 'Échoué', status: 'FAILED', bytes: 1_153_434, awaitingFile: true, busy: false },
+        { recordingId: 'r9', title: 'En pause quota', status: 'QUOTA_WAIT', bytes: 1000, awaitingFile: false, busy: true },
+      ],
+    };
+    const calls = mockApi({ 'GET /auth/me': USER, 'GET /storage': { ...data(MB), cloud }, 'POST /storage/cloud/release': { released: 1, skipped: 0, cloud: { enabled: true, usedBytes: 0, limitBytes: MB, serviceUsedPct: 0, items: [] } } });
+    renderPage(<StoragePage />);
+    const section = await screen.findByRole('region', { name: 'Stockage cloud' });
+    expect(section).toHaveTextContent('supprimé automatiquement dès qu’elle est terminée');
+    expect(section).toHaveTextContent('Limite atteinte : vos nouveaux imports sont bloqués');
+    expect(section).toHaveTextContent('rempli à 85 %');
+    expect(section).toHaveTextContent('En attente du fichier audio');
+    expect(section).toHaveTextContent('supprimé automatiquement à la fin'); // le traitement en cours
+    expect(within(section).getByRole('progressbar', { name: 'Stockage cloud utilisé' })).toHaveAttribute('aria-valuenow', '100');
+    const [free, busy] = within(section).getAllByRole('button', { name: 'Supprimer' });
+    expect(busy).toBeDisabled(); // jamais la copie d'un traitement en cours
+    await userEvent.click(free!);
+    const dialog = await screen.findByRole('dialog', { name: 'Supprimer ce fichier audio du cloud ?' });
+    expect(dialog).toHaveTextContent('conservés'); // l'enregistrement et sa transcription ne sont pas supprimés
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(calls.some((c) => c.path === '/storage/cloud/release')).toBe(false);
+    await userEvent.click(free!);
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Supprimer du cloud' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/storage/cloud/release')?.body).toEqual({ ids: ['r3'] }));
+  });
+
+  it('sans stockage cloud configuré, la section n’apparaît pas', async () => {
+    mockApi({ 'GET /auth/me': USER, 'GET /storage': { ...data(MB), cloud: { enabled: false } } });
+    renderPage(<StoragePage />);
+    await screen.findByText('Gros cours');
+    expect(screen.queryByRole('region', { name: 'Stockage cloud' })).toBeNull();
+  });
+
   it('« Tout désélectionner » vide la sélection', async () => {
     mockApi({ 'GET /auth/me': USER, 'GET /storage': data(MB) });
     renderPage(<StoragePage />);

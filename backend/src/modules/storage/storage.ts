@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { HttpError, h, parse, prisma, resolveLimits } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { removeRecordingDir } from '../transcription/handler.js';
+import { assertCloud, cloudSummaryFor, releaseCloud } from './cloud.js';
 
 /**
  * Stockage = taille des données textuelles de l'utilisateur dans la base (transcriptions, documents, versions,
@@ -43,12 +44,16 @@ async function summaryFor(userId: string) {
   return { quotaBytes, usedBytes, remainingBytes: Math.max(0, quotaBytes - usedBytes), breakdown };
 }
 
-/** Bloque la création de nouveaux contenus quand le quota de stockage est atteint (supprimer libère de la place). */
-export async function assertStorage(userId: string) {
+/**
+ * Bloque la création de nouveaux contenus quand le quota de stockage est atteint (supprimer libère de la place).
+ * `audio: true` (import, envoi, enregistrement) vérifie aussi le stockage cloud où l'audio attend son traitement.
+ */
+export async function assertStorage(userId: string, opts: { audio?: boolean } = {}) {
   const s = await summaryFor(userId);
   if (s.usedBytes >= s.quotaBytes) {
     throw new HttpError(413, 'Stockage plein : supprimez des enregistrements ou videz des éléments dans « Stockage » pour libérer de la place.', 'STORAGE_FULL');
   }
+  if (opts.audio) await assertCloud(userId);
 }
 
 storageRouter.get('/summary', h(async (req, res) => void res.json(await summaryFor(req.user!.id))));
@@ -57,8 +62,9 @@ storageRouter.get(
   '/',
   h(async (req, res) => {
     const userId = req.user!.id;
-    const [summary, rows] = await Promise.all([
+    const [summary, cloud, rows] = await Promise.all([
       summaryFor(userId),
+      cloudSummaryFor(userId),
       prisma.$queryRaw<{ id: string; title: string; source: string; status: string; durationSec: number; createdAt: Date; folderName: string | null; transcripts: bigint; documents: bigint; flashcards: bigint; other: bigint }[]>`
         SELECT r.id, r.title, r.source::text AS source, r.status::text AS status, r."durationSec", r."createdAt", fo.name AS "folderName",
           COALESCE((SELECT SUM(octet_length(s."text") + octet_length(s."searchText") + 40) FROM "TranscriptSegment" s WHERE s."recordingId" = r.id), 0)::bigint AS transcripts,
@@ -76,7 +82,20 @@ storageRouter.get(
         return { id: r.id, title: r.title, source: r.source, status: r.status, durationSec: r.durationSec, createdAt: r.createdAt, folderName: r.folderName, transcriptBytes: t, documentBytes: d, flashcardBytes: f, totalBytes: t + d + f + o };
       })
       .sort((a, b) => b.totalBytes - a.totalBytes);
-    res.json({ ...summary, recordings });
+    res.json({ ...summary, cloud, recordings });
+  }),
+);
+
+/** Fichiers audio de l'utilisateur conservés dans le stockage cloud (en attente de traitement). */
+storageRouter.get('/cloud', h(async (req, res) => void res.json(await cloudSummaryFor(req.user!.id))));
+
+/** Libère les copies cloud (toutes, ou celles indiquées) sans supprimer les enregistrements ni leurs transcriptions. */
+storageRouter.post(
+  '/cloud/release',
+  h(async (req, res) => {
+    const { ids } = parse(z.object({ ids: z.array(z.string()).min(1).max(500).optional() }), req.body ?? {});
+    const result = await releaseCloud(req.user!.id, ids);
+    res.json({ ...result, cloud: await cloudSummaryFor(req.user!.id) });
   }),
 );
 

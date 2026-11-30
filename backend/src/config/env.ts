@@ -57,6 +57,10 @@ const schema = z.object({
   R2_BUCKET: z.string().optional(),
   /** Remplace l'adresse déduite de R2_ACCOUNT_ID (autre service compatible S3, MinIO en local...). */
   R2_ENDPOINT: z.string().url().optional(),
+  /** Audio en attente dans R2 par utilisateur : au-delà, ses nouveaux imports sont bloqués jusqu'à ce qu'il libère de la place. */
+  R2_USER_LIMIT_MB: z.coerce.number().int().min(1).default(500),
+  /** Plafond du bucket entier (palier gratuit de R2 : 10 Go) : au-delà, les nouveaux imports de tous sont refusés pour éviter un surcoût. */
+  R2_TOTAL_LIMIT_MB: z.coerce.number().int().min(1).default(9000),
 });
 
 const parsed = schema.safeParse(process.env);

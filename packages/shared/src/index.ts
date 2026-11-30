@@ -75,6 +75,8 @@ export const userLimitsSchema = z.object({
   dailyAudioMinutes: z.number().int().min(0).max(100000).optional(),
   dailyLlmRequests: z.number().int().min(0).max(100000).optional(),
   storageMb: z.number().int().min(0).max(100000).optional(),
+  /** Audio en attente dans le stockage cloud, en Mo (au-delà : nouveaux imports bloqués). */
+  cloudMb: z.number().int().min(0).max(100000).optional(),
 });
 
 export const createRecordingSchema = z.object({

@@ -15,6 +15,26 @@ l'audio est copié dans un stockage externe dès le début du traitement et réc
 L'audio n'est donc jamais conservé durablement. Un simple filet de sécurité : si R2 est indisponible, le traitement continue
 sur le disque local (un avertissement est journalisé), comme avant.
 
+## Suppression automatique
+
+- **Fin de transcription** : la copie cloud est supprimée immédiatement (elle ne sert plus à rien).
+- **Fichier inutilisable** (illisible, sans piste audio, trop gros) : supprimée dès l'échec, relancer ne servirait à rien.
+- **Suppression d'un enregistrement** ou **remplacement du fichier** : supprimée aussitôt.
+- **Ménage** (au démarrage puis toutes les heures, `cloud.ts`) : copies d'enregistrements supprimés ou terminés, échecs abandonnés depuis 3 jours, enregistrements ou envois jamais finalisés depuis 24 h. Un traitement en cours (y compris en pause quota) n'est jamais touché.
+- **Règle de cycle de vie du bucket** (voir ci-dessous) : filet de sécurité supplémentaire à 7 jours.
+
+## Visibilité et limites (éviter tout surcoût)
+
+La page **Stockage** du site affiche à chaque utilisateur sa section **Stockage cloud** : les fichiers audio qui restent
+dans R2 (en attente du fichier, échec, non terminé), leur taille, une jauge, et un bouton **Supprimer** par fichier ou
+**Tout libérer**. Supprimer la copie cloud ne supprime ni l'enregistrement ni sa transcription ; une transcription
+interrompue ne pourra alors reprendre qu'en renvoyant le fichier. La copie d'un traitement en cours n'est jamais supprimable.
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `R2_USER_LIMIT_MB` | 500 | Au-delà, **les nouveaux imports, envois et enregistrements de cet utilisateur sont bloqués** (erreur `CLOUD_FULL`) jusqu'à ce qu'il libère de la place. Alerte à 80 % |
+| `R2_TOTAL_LIMIT_MB` | 9000 | Plafond du bucket entier (palier gratuit R2 : 10 Go). Au-delà, **les nouveaux imports de tous** sont refusés (erreur `CLOUD_SERVICE_FULL`, HTTP 503) pour ne jamais dépasser le gratuit |
+
 ## Mise en place (une fois, ~5 minutes)
 
 1. **Cloudflare → R2 → Create bucket** (ex. `summyvoc-audio`). Le palier gratuit couvre 10 Go et un million d'écritures par mois.

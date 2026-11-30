@@ -75,7 +75,7 @@ recordingsRouter.post(
   '/',
   h(async (req, res) => {
     const d = parse(createRecordingSchema, req.body);
-    await assertStorage(req.user!.id);
+    await assertStorage(req.user!.id, { audio: true });
     if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
     const title = d.title ?? `Enregistrement du ${new Date().toLocaleString('fr-FR')}`;
     const rec = await prisma.recording.create({
@@ -240,7 +240,7 @@ recordingsRouter.post(
     if (!file) throw badRequest('Fichier manquant');
     try {
       const body = parse(z.object({ title: z.string().max(200).optional(), language: z.string().min(2).max(10).optional(), folderId: z.string().optional(), glossary: z.string().max(2000).optional(), highQuality: z.enum(['true', 'false']).optional() }), req.body);
-      await assertStorage(req.user!.id);
+      await assertStorage(req.user!.id, { audio: true });
       if (body.folderId) await ownedFolder(req.user!.id, body.folderId);
       const title = (body.title ?? file.originalname.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
       const rec = await prisma.recording.create({
@@ -281,7 +281,7 @@ recordingsRouter.post(
     const ext = extname(d.name).slice(1).toLowerCase();
     if (!ACCEPTED_EXTENSIONS.includes(ext)) throw badRequest(`Format non pris en charge (.${ext}). Formats : ${ACCEPTED_EXTENSIONS.join(', ')}`);
     if (d.size > MAX_BYTES) throw new HttpError(413, `Fichier trop volumineux (max ${env.MAX_UPLOAD_SIZE_MB} Mo)`, 'TOO_LARGE');
-    await assertStorage(req.user!.id);
+    await assertStorage(req.user!.id, { audio: true });
     if (d.folderId) await ownedFolder(req.user!.id, d.folderId);
     const title = (d.title ?? d.name.replace(/\.[^.]+$/, '')).slice(0, 200) || 'Import';
     const meta: UploadMeta = { name: d.name.slice(0, 300), size: d.size, ext };

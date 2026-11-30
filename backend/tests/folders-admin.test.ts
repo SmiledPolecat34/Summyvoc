@@ -108,17 +108,17 @@ describe('administration : comptes', () => {
     const r = await admin.get('/api/admin/users');
     const a = r.body.users.find((u: { email: string }) => u.email === 'alice@test.io');
     expect(a._count.recordings).toBeGreaterThanOrEqual(1);
-    expect(a.effectiveLimits).toMatchObject({ dailyAudioMinutes: expect.any(Number), dailyLlmRequests: expect.any(Number), storageMb: expect.any(Number) });
+    expect(a.effectiveLimits).toMatchObject({ dailyAudioMinutes: expect.any(Number), dailyLlmRequests: expect.any(Number), storageMb: expect.any(Number), cloudMb: expect.any(Number) });
     expect(a.usageToday).toMatchObject({ audioMinutes: 0, llmRequests: 0 });
     expect(JSON.stringify(r.body)).not.toContain('Contenu privé confidentiel');
   });
 
   it('modifie les limites (et elles s’appliquent) puis les valeurs invalides sont refusées', async () => {
-    const r = await admin.patch(`/api/admin/users/${bobId}`).set(H).send({ limits: { dailyLlmRequests: 7, storageMb: 5 } });
-    expect(r.body.user.limits).toMatchObject({ dailyLlmRequests: 7, storageMb: 5 });
-    expect((await bob.get('/api/auth/me')).body.quota.limits).toMatchObject({ dailyLlmRequests: 7, storageMb: 5 });
+    const r = await admin.patch(`/api/admin/users/${bobId}`).set(H).send({ limits: { dailyLlmRequests: 7, storageMb: 5, cloudMb: 250 } });
+    expect(r.body.user.limits).toMatchObject({ dailyLlmRequests: 7, storageMb: 5, cloudMb: 250 });
+    expect((await bob.get('/api/auth/me')).body.quota.limits).toMatchObject({ dailyLlmRequests: 7, storageMb: 5, cloudMb: 250 });
     expect((await bob.get('/api/storage/summary')).body.quotaBytes).toBe(5 * 1024 * 1024);
-    for (const limits of [{ dailyLlmRequests: -1 }, { storageMb: 1e9 }, { dailyAudioMinutes: 1.5 }, { storageMb: 'beaucoup' }]) {
+    for (const limits of [{ dailyLlmRequests: -1 }, { storageMb: 1e9 }, { cloudMb: -5 }, { dailyAudioMinutes: 1.5 }, { storageMb: 'beaucoup' }]) {
       expect((await admin.patch(`/api/admin/users/${bobId}`).set(H).send({ limits })).status, JSON.stringify(limits)).toBe(400);
     }
   });

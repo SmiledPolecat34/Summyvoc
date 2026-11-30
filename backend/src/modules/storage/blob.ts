@@ -25,6 +25,8 @@ export interface BlobStore {
   read(key: string): Promise<Buffer | null>;
   exists(key: string): Promise<boolean>;
   list(prefix: string): Promise<string[]>;
+  /** Comme `list`, avec la taille de chaque objet (mesure du stockage utilisé). */
+  listSizes(prefix: string): Promise<{ key: string; size: number }[]>;
   removePrefix(prefix: string): Promise<void>;
 }
 
@@ -45,16 +47,17 @@ function s3Store(): BlobStore | null {
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
   const Bucket = R2_BUCKET;
-  const list = async (prefix: string) => {
-    const keys: string[] = [];
+  const listSizes = async (prefix: string) => {
+    const objects: { key: string; size: number }[] = [];
     let token: string | undefined;
     do {
       const out = await client.send(new ListObjectsV2Command({ Bucket, Prefix: prefix, ContinuationToken: token }));
-      for (const o of out.Contents ?? []) if (o.Key) keys.push(o.Key);
+      for (const o of out.Contents ?? []) if (o.Key) objects.push({ key: o.Key, size: o.Size ?? 0 });
       token = out.IsTruncated ? out.NextContinuationToken : undefined;
     } while (token);
-    return keys;
+    return objects;
   };
+  const list = async (prefix: string) => (await listSizes(prefix)).map((o) => o.key);
   return {
     async put(key, source) {
       const Body = typeof source === 'string' ? createReadStream(source) : source;
@@ -90,6 +93,7 @@ function s3Store(): BlobStore | null {
       }
     },
     list,
+    listSizes,
     async removePrefix(prefix) {
       const keys = await list(prefix);
       for (let i = 0; i < keys.length; i += 1000) {
@@ -102,7 +106,7 @@ function s3Store(): BlobStore | null {
 let store: BlobStore | null | undefined;
 const getStore = () => (store === undefined ? (store = s3Store()) : store);
 /** Remplace le stockage (tests) ; `null` le désactive. */
-export const setBlobStore = (s: BlobStore | null) => { store = s; };
+export const setBlobStore = (s: BlobStore | null) => { store = s; usageCache = null; };
 export const blobEnabled = () => Boolean(getStore());
 
 const safeId = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -112,13 +116,42 @@ const chunkKey = (recordingId: string, index: number) => keyOf(recordingId, `chu
 
 const warn = (what: string, recordingId: string, e: unknown) => logger.warn({ recordingId, err: (e as Error).message?.slice(0, 200) }, `object storage: ${what}`);
 
+/* ------------------------------ mesure du stockage utilisé ------------------------------ */
+const USAGE_TTL_MS = 30_000;
+let usageCache: { at: number; map: Map<string, number> } | null = null;
+
+/**
+ * Octets conservés dans le stockage durable, par enregistrement (mesure mise en cache 30 s : un listage coûte une opération R2).
+ * `null` si le stockage n'est pas configuré ou injoignable.
+ */
+export async function cloudUsage(fresh = false): Promise<Map<string, number> | null> {
+  const s = getStore();
+  if (!s) return null;
+  if (!fresh && usageCache && Date.now() - usageCache.at < USAGE_TTL_MS) return usageCache.map;
+  try {
+    const map = new Map<string, number>();
+    for (const { key, size } of await s.listSizes('recordings/')) {
+      const id = key.split('/')[1];
+      if (id) map.set(id, (map.get(id) ?? 0) + size);
+    }
+    usageCache = { at: Date.now(), map };
+    return map;
+  } catch (e) {
+    warn('mesure du stockage impossible', '-', e);
+    return null;
+  }
+}
+
 /** Copie l'audio source dans le stockage durable (sans effet s'il y est déjà ou si le stockage n'est pas configuré). */
 export async function backupSource(recordingId: string, sourcePath: string): Promise<void> {
   const s = getStore();
   if (!s) return;
   try {
     const key = keyOf(recordingId, basename(sourcePath));
-    if (!(await s.exists(key))) await s.put(key, sourcePath);
+    if (!(await s.exists(key))) {
+      await s.put(key, sourcePath);
+      usageCache = null;
+    }
   } catch (e) {
     warn('sauvegarde de l’audio impossible', recordingId, e);
   }
@@ -173,4 +206,5 @@ export async function removeRecordingBlobs(recordingId: string): Promise<void> {
   const s = getStore();
   if (!s) return;
   await s.removePrefix(prefixOf(recordingId)).catch((e) => warn('suppression impossible', recordingId, e));
+  usageCache = null;
 }

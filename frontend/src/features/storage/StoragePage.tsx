@@ -6,13 +6,13 @@ import { api } from '../../services/api';
 import { errMsg, fmtDate, fmtDuration, useToast } from '../../hooks/core';
 import { Badge, Button, EmptyState, PageHeader, Select, Skeleton } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
-import { fmtBytes, type StorageSummary } from './storage';
+import { fmtBytes, type CloudSummary, type StorageSummary } from './storage';
 
 interface StorageRecording {
   id: string; title: string; source: string; status: string; durationSec: number; createdAt: string; folderName: string | null;
   transcriptBytes: number; documentBytes: number; flashcardBytes: number; totalBytes: number;
 }
-interface StorageData extends StorageSummary { recordings: StorageRecording[] }
+interface StorageData extends StorageSummary { recordings: StorageRecording[]; cloud?: CloudSummary }
 
 const PARTS: { key: keyof StorageSummary['breakdown']; label: string; color: string }[] = [
   { key: 'transcripts', label: 'Transcriptions', color: 'bg-accent' },
@@ -37,6 +37,14 @@ export default function StoragePage() {
   const del = useMutation({
     mutationFn: (ids: string[]) => api<{ deleted: number }>('/storage/recordings/delete', { body: { ids } }),
     onSuccess: (r) => { toast(`${r.deleted} enregistrement(s) supprimé(s)`, 'ok'); setSelected(new Set()); refresh(); },
+    onError: (e) => toast(errMsg(e), 'error'),
+  });
+  const release = useMutation({
+    mutationFn: (ids?: string[]) => api<{ released: number; skipped: number }>('/storage/cloud/release', { body: ids ? { ids } : {} }),
+    onSuccess: (r) => {
+      toast(r.released ? `${r.released} fichier(s) audio supprimé(s) du cloud${r.skipped ? ` · ${r.skipped} en cours de traitement conservé(s)` : ''}` : 'Rien à libérer : ces fichiers sont en cours de traitement', r.released ? 'ok' : 'error');
+      refresh();
+    },
     onError: (e) => toast(errMsg(e), 'error'),
   });
   const purge = useMutation({
@@ -69,13 +77,22 @@ export default function StoragePage() {
     });
     if (ok) del.mutate(ids);
   };
+  const confirmRelease = async (items: { recordingId: string; title: string; bytes: number }[], all: boolean) => {
+    const ok = await confirm({
+      title: all ? 'Libérer tout le stockage cloud ?' : 'Supprimer ce fichier audio du cloud ?',
+      message: <>Vous allez supprimer du cloud <b>{items.length} fichier{items.length > 1 ? 's' : ''} audio</b> ({fmtBytes(items.reduce((a, i) => a + i.bytes, 0))}). Vos enregistrements et leurs transcriptions sont <b>conservés</b>, mais une transcription interrompue ne pourra reprendre qu’en renvoyant le fichier.</>,
+      items: items.map((i) => i.title),
+      confirmLabel: 'Supprimer du cloud',
+    });
+    if (ok) release.mutate(all ? undefined : items.map((i) => i.recordingId));
+  };
   const confirmPurge = async (w: 'quizzes' | 'chats' | 'versions', title: string, message: string) => {
     if (await confirm({ title, message: <>{message} <b>Cette action est irréversible.</b></>, confirmLabel: 'Supprimer définitivement' })) purge.mutate(w);
   };
 
   return (
     <>
-      <PageHeader title="Stockage" sub="Espace utilisé par vos transcriptions, documents et révisions. L’audio n’est jamais conservé : il est supprimé après la transcription." />
+      <PageHeader title="Stockage" sub="Espace utilisé par vos transcriptions, documents et révisions. L’audio n’est jamais conservé : il est supprimé dès que la transcription est terminée." />
       {q.isLoading || !d ? <Skeleton className="h-40 w-full" /> : (
         <>
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Utilisation du stockage">
@@ -102,6 +119,56 @@ export default function StoragePage() {
             </ul>
             {pct >= 80 && <p role="status" className={`mt-4 rounded-lg border p-3 text-sm ${pct >= 95 ? 'border-danger/40 bg-danger/5 text-danger' : 'border-warn/40 bg-warn/5 text-warn'}`}>{pct >= 100 ? 'Stockage plein : vous ne pouvez plus créer d’enregistrement tant que vous n’avez pas libéré de la place.' : 'Le stockage se remplit. Supprimez des enregistrements ou videz des éléments ci-dessous.'}</p>}
           </section>
+
+          {d.cloud?.enabled && (() => {
+            const c = d.cloud;
+            const cpct = Math.min(100, (c.usedBytes / Math.max(1, c.limitBytes)) * 100);
+            const freeable = c.items.filter((i) => !i.busy);
+            return (
+              <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Stockage cloud">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold">Stockage cloud (audio en attente)</h2>
+                    <p className="mt-1 max-w-xl text-sm text-muted">Votre audio est mis à l’abri dans le cloud pendant sa transcription, puis <b>supprimé automatiquement dès qu’elle est terminée</b>. Seuls restent ici les fichiers dont le traitement n’a pas abouti.</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xl font-semibold tabular-nums">{fmtBytes(c.usedBytes)}</p>
+                    <p className="text-sm text-muted">sur {fmtBytes(c.limitBytes)}</p>
+                  </div>
+                </div>
+                <div role="progressbar" aria-valuenow={Math.round(cpct)} aria-valuemin={0} aria-valuemax={100} aria-label="Stockage cloud utilisé" className="mt-4 h-3 overflow-hidden rounded-full bg-sunken">
+                  <div className={cpct >= 95 ? 'h-full bg-danger' : cpct >= 80 ? 'h-full bg-warn' : 'h-full bg-accent'} style={{ width: `${cpct}%` }} />
+                </div>
+                {cpct >= 80 && (
+                  <p role="status" className={`mt-4 rounded-lg border p-3 text-sm ${cpct >= 100 ? 'border-danger/40 bg-danger/5 text-danger' : 'border-warn/40 bg-warn/5 text-warn'}`}>
+                    {cpct >= 100 ? 'Limite atteinte : vos nouveaux imports sont bloqués tant que vous n’avez pas supprimé ces fichiers du cloud.' : 'Vous approchez de la limite : supprimez les fichiers dont vous n’avez plus besoin, sinon vos nouveaux imports seront bloqués.'}
+                  </p>
+                )}
+                {c.serviceUsedPct >= 80 && <p role="status" className="mt-3 text-xs text-muted">Le stockage audio partagé du service est rempli à {c.serviceUsedPct} % : libérer vos fichiers aide tout le monde.</p>}
+                {c.items.length === 0 ? (
+                  <p className="mt-4 text-sm text-muted">Aucun fichier audio en attente : tout est supprimé du cloud.</p>
+                ) : (
+                  <>
+                    <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
+                      {c.items.map((i) => (
+                        <li key={i.recordingId} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+                          <span className="min-w-0 flex-1">
+                            <Link to={`/recordings/${i.recordingId}`} className="block truncate font-medium hover:underline">{i.title}</Link>
+                            <span className="text-xs text-muted">{i.busy ? 'Traitement en cours : supprimé automatiquement à la fin' : i.awaitingFile ? 'En attente du fichier audio' : i.status === 'FAILED' ? 'Échec de la transcription' : 'Non terminé'}</span>
+                          </span>
+                          <span className="tabular-nums text-muted">{fmtBytes(i.bytes)}</span>
+                          <Button size="sm" disabled={i.busy || release.isPending} onClick={() => void confirmRelease([i], false)}><Trash2 className="size-4" />Supprimer</Button>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-3">
+                      <Button size="sm" variant="primary" disabled={freeable.length === 0} loading={release.isPending} onClick={() => void confirmRelease(freeable, true)}>Tout libérer ({fmtBytes(freeable.reduce((a, i) => a + i.bytes, 0))})</Button>
+                    </div>
+                  </>
+                )}
+              </section>
+            );
+          })()}
 
           <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Libérer de l’espace">
             <h2 className="text-sm font-semibold">Libérer de l’espace sans supprimer d’enregistrement</h2>

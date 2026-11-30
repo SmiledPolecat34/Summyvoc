@@ -11,7 +11,7 @@ import { Badge, Button, Dialog, Field, Input, PageHeader, Select, Skeleton } fro
 
 interface AdminUser {
   id: string; name: string; email: string; role: 'ADMIN' | 'USER'; active: boolean;
-  effectiveLimits: { dailyAudioMinutes: number; dailyLlmRequests: number; storageMb: number }; usageToday: { audioMinutes: number; llmRequests: number }; _count: { recordings: number };
+  effectiveLimits: { dailyAudioMinutes: number; dailyLlmRequests: number; storageMb: number; cloudMb: number }; usageToday: { audioMinutes: number; llmRequests: number }; _count: { recordings: number };
 }
 interface Stats { totals: { users: number; recordings: number; documents: number }; jobs: Record<string, number>; usage30d: { user: string; kind: string; model: string; requests: number; audioMinutes: number; inputTokens: number; outputTokens: number }[] }
 
@@ -26,7 +26,7 @@ export default function AdminPage() {
   const [issued, setIssued] = useState<{ name: string; email: string; password: string } | null>(null);
   const [form, setForm] = useState({ name: '', email: '', password: generatePassword(), role: 'USER' });
   const [limits, setLimits] = useState<AdminUser | null>(null);
-  const [lim, setLim] = useState({ audio: 120, llm: 200, storage: 100 });
+  const [lim, setLim] = useState({ audio: 120, llm: 200, storage: 100, cloud: 500 });
   const [reset, setReset] = useState<AdminUser | null>(null);
   const [newPw, setNewPw] = useState('');
 
@@ -55,9 +55,9 @@ export default function AdminPage() {
                   <td className="px-4 py-2.5"><p className="font-medium">{u.name}{!u.active && <span className="ml-2"><Badge tone="warn">Désactivé</Badge></span>}</p><p className="text-xs text-muted"><CopyText text={u.email} />{' '}· {u._count.recordings} enreg.</p></td>
                   <td className="px-2"><Badge tone={u.role === 'ADMIN' ? 'accent' : 'neutral'}>{u.role}</Badge></td>
                   <td className="px-2 text-xs text-muted">{Math.round(u.usageToday.audioMinutes)} min · {u.usageToday.llmRequests} req.</td>
-                  <td className="px-2 text-xs text-muted">{u.effectiveLimits.dailyAudioMinutes} min · {u.effectiveLimits.dailyLlmRequests} req. · {u.effectiveLimits.storageMb} Mo</td>
+                  <td className="px-2 text-xs text-muted">{u.effectiveLimits.dailyAudioMinutes} min · {u.effectiveLimits.dailyLlmRequests} req. · {u.effectiveLimits.storageMb} Mo · cloud {u.effectiveLimits.cloudMb} Mo</td>
                   <td className="px-4 text-right"><div className="flex justify-end gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => { setLimits(u); setLim({ audio: u.effectiveLimits.dailyAudioMinutes, llm: u.effectiveLimits.dailyLlmRequests, storage: u.effectiveLimits.storageMb }); }}>Limites</Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setLimits(u); setLim({ audio: u.effectiveLimits.dailyAudioMinutes, llm: u.effectiveLimits.dailyLlmRequests, storage: u.effectiveLimits.storageMb, cloud: u.effectiveLimits.cloudMb }); }}>Limites</Button>
                     <Button size="sm" variant="ghost" onClick={() => { setReset(u); setNewPw(generatePassword()); }}>Mot de passe</Button>
                     {u.id !== me?.user.id && <Button size="sm" variant="ghost" onClick={() => patch.mutate({ id: u.id, body: { active: !u.active } })}>{u.active ? 'Désactiver' : 'Réactiver'}</Button>}
                     {u.id !== me?.user.id && <Button size="sm" variant="ghost" className="text-danger" onClick={async () => { if (await confirm({ title: 'Supprimer ce compte ?', message: <>Le compte <b>{u.email}</b> sera supprimé définitivement, avec tous ses enregistrements, documents, quiz et conversations. Cette action est irréversible.</>, confirmLabel: 'Supprimer définitivement' })) remove.mutate(u.id); }}>Supprimer</Button>}
@@ -96,7 +96,8 @@ export default function AdminPage() {
           <Field label="Minutes de transcription par jour"><Input type="number" min={0} value={lim.audio} onChange={(e) => setLim({ ...lim, audio: Number(e.target.value) })} /></Field>
           <Field label="Requêtes IA par jour"><Input type="number" min={0} value={lim.llm} onChange={(e) => setLim({ ...lim, llm: Number(e.target.value) })} /></Field>
           <Field label="Stockage (Mo)"><Input type="number" min={0} value={lim.storage} onChange={(e) => setLim({ ...lim, storage: Number(e.target.value) })} /></Field>
-          <div className="flex justify-end"><Button variant="primary" loading={patch.isPending} onClick={() => patch.mutate({ id: limits!.id, body: { limits: { dailyAudioMinutes: lim.audio, dailyLlmRequests: lim.llm, storageMb: lim.storage } } })}>Enregistrer</Button></div>
+          <Field label="Stockage cloud de l’audio (Mo)" hint="Audio en attente de traitement dans le cloud. Au-delà, ses nouveaux imports sont bloqués tant qu’il n’a pas libéré de la place."><Input type="number" min={0} value={lim.cloud} onChange={(e) => setLim({ ...lim, cloud: Number(e.target.value) })} /></Field>
+          <div className="flex justify-end"><Button variant="primary" loading={patch.isPending} onClick={() => patch.mutate({ id: limits!.id, body: { limits: { dailyAudioMinutes: lim.audio, dailyLlmRequests: lim.llm, storageMb: lim.storage, cloudMb: lim.cloud } } })}>Enregistrer</Button></div>
         </div>
       </Dialog>
       <Dialog open={reset !== null} onClose={() => setReset(null)} title={`Réinitialiser — ${reset?.name}`}>
