@@ -48,6 +48,8 @@ const schema = z.object({
   DEFAULT_DAILY_LLM_REQUESTS: z.coerce.number().int().default(200),
   DEFAULT_STORAGE_MB: z.coerce.number().int().min(1).default(100),
   TMP_DIR: z.string().optional(),
+  /** URL publique du service (renseignée automatiquement par Render) : sert à empêcher la mise en veille pendant un traitement. */
+  RENDER_EXTERNAL_URL: z.string().url().optional(),
 });
 
 const parsed = schema.safeParse(process.env);

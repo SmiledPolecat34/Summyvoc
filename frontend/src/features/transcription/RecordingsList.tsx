@@ -68,7 +68,7 @@ export default function RecordingsList({ mode }: { mode: Mode }) {
                 {r.documents?.some((d) => d.type === 'SUMMARY') && <span title="Compte rendu"><BookOpen className="size-3.5 text-muted" aria-label="Compte rendu" /></span>}
                 {r.documents?.some((d) => d.type === 'STUDY_SHEET') && <span title="Fiche"><GraduationCap className="size-3.5 text-muted" aria-label="Fiche de révision" /></span>}
               </div>
-              <StatusBadge status={r.status} />
+              <StatusBadge status={r.status} awaitingFile={Boolean(r.metadata?.needsReimport)} />
             </li>
           ))}
         </ul>

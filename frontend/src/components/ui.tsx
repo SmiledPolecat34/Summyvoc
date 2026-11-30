@@ -158,12 +158,13 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
   );
 }
 
-export const StatusBadge = ({ status }: { status: string }) => {
+export const StatusBadge = ({ status, awaitingFile = false }: { status: string; awaitingFile?: boolean }) => {
   const map: Record<string, ['neutral' | 'ok' | 'warn' | 'danger' | 'accent', string]> = {
     COMPLETED: ['ok', 'Terminé'], PROCESSING: ['accent', 'En traitement'], UPLOADED: ['accent', 'En attente'], RECORDING: ['warn', 'Enregistrement'],
     FAILED: ['danger', 'Échec définitif'], DRAFT: ['neutral', 'Brouillon'], QUEUED: ['accent', 'En attente'], RUNNING: ['accent', 'En traitement'],
     QUOTA_WAIT: ['warn', 'Quota atteint'], WAITING_QUOTA: ['warn', 'Quota atteint'],
   };
-  const [tone, label] = map[status] ?? ['neutral', status];
+  // Fichier audio temporaire perdu : l'enregistrement n'est pas définitivement en échec, il attend qu'on renvoie le fichier.
+  const [tone, label] = status === 'FAILED' && awaitingFile ? (['warn', 'En attente du fichier'] as const) : map[status] ?? ['neutral', status];
   return <Badge tone={tone}>{label}</Badge>;
 };

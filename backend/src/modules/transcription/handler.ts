@@ -1,5 +1,5 @@
 import { accessSync, constants, existsSync, mkdirSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { normalizeForSearch } from '@summyvoc/shared';
@@ -89,7 +89,9 @@ registerHandler('TRANSCRIBE', async (job, ctx) => {
     });
   }
 
-  await ctx.progress(2, { step: 'Préparation de l’audio : extraction du son et découpage' });
+  // Empreinte de la source (durée + taille) : permet de reconnaître le même fichier réimporté après une perte, et d'en garder les morceaux déjà transcrits.
+  const srcBytes = (await stat(payload.sourcePath).catch(() => null))?.size ?? 0;
+  await ctx.progress(2, { step: 'Préparation de l’audio : extraction du son et découpage', totalSec: total, srcBytes });
   const partsDir = join(recordingDir(recordingId), 'parts');
   let parts;
   try {

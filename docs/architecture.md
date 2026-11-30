@@ -30,7 +30,7 @@ Le dépôt d’origine (`summyvoc--template`, désormais [`legacy/`](../legacy))
 | CSRF | SameSite=Lax + en-tête obligatoire `X-Requested-With` + contrôle `Origin` | Sans CORS, un site tiers ne peut pas poser cet en-tête |
 | Mots de passe | Argon2id | Demandé ; vérification factice pour un e-mail inconnu (pas d’énumération par le temps) |
 | File de jobs | Table `ProcessingJob` + `FOR UPDATE SKIP LOCKED`, concurrence `MAX_CONCURRENT_JOBS`, backoff exponentiel | Pas de Redis ; survit aux redémarrages |
-| Reprise | Au démarrage les jobs `RUNNING` repassent en file ; la transcription reprend à la dernière tranche enregistrée **si le fichier existe encore**, sinon l’enregistrement passe en échec avec un bouton « Réimporter » | Le disque Render Free est éphémère : on ne prétend pas pouvoir reprendre |
+| Reprise | Au démarrage les jobs `RUNNING` repassent en file ; la transcription reprend à la dernière tranche enregistrée **si le fichier existe encore**, sinon l’enregistrement passe en « En attente du fichier » (`needsReimport`) ; le même fichier renvoyé (durée + taille identiques) relance la transcription à la suite des segments conservés, un autre fichier repart de zéro | Le disque Render Free est éphémère : on ne prétend pas pouvoir reprendre sans le fichier. Un auto-ping (`keepalive.ts`) évite la veille tant que des jobs sont en attente |
 | Transcription | FFmpeg → mono 16 kHz MP3 32 kbit/s, tranches de 10 min (≈2,4 Mo), `whisper-large-v3-turbo` | Reste très en dessous des limites de taille ; ≈14 Mo/heure |
 | Horodatages | Chaque tranche est rebasée sur `index × 600 s` | Dérive < 0,05 s/tranche (trames MP3) |
 | IA | `openai/gpt-oss-120b` par défaut, modèles configurables par variables | Demandé |

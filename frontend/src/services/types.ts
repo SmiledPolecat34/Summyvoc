@@ -5,7 +5,7 @@ export interface Me { user: User; quota: Quota }
 export type RecStatus = 'DRAFT' | 'RECORDING' | 'UPLOADED' | 'PROCESSING' | 'QUOTA_WAIT' | 'COMPLETED' | 'FAILED';
 export interface Recording {
   id: string; title: string; source: string; language: string | null; durationSec: number; status: RecStatus;
-  favorite: boolean; tags: string[]; folderId: string | null; metadata: { pages?: number; origin?: string; notionUrl?: string; error?: string; needsReimport?: boolean; resumeAt?: string; quotaReason?: string; quotaModel?: string | null }; createdAt: string; updatedAt: string;
+  favorite: boolean; tags: string[]; folderId: string | null; metadata: { pages?: number; origin?: string; notionUrl?: string; error?: string; needsReimport?: boolean; keptSec?: number; resumeAt?: string; quotaReason?: string; quotaModel?: string | null }; createdAt: string; updatedAt: string;
   documents?: { type: string }[]; jobs?: { progress: number; status: string; runAfter?: string }[];
 }
 export interface Segment { id: string; position: number; startSec: number; endSec: number; text: string; speaker: string | null }

@@ -11,8 +11,9 @@ import { env } from '../../config/env.js';
 import { HttpError, badRequest, conflict, h, notFound, parse, prisma, resolveLimits, usageToday } from '../../shared/core.js';
 import { requireAuth } from '../auth/auth.js';
 import { assertStorage } from '../storage/storage.js';
-import { enqueue, resumeNow } from '../jobs/queue.js';
+import { enqueue, kick, resumeNow } from '../jobs/queue.js';
 import { retryFailedJob } from '../jobs/retry.js';
+import { probeDuration } from '../transcription/ffmpeg.js';
 import { ensureRecordingDir, recordingDir, removeRecordingDir } from '../transcription/handler.js';
 import { cleanGlossary } from '../transcription/quality.js';
 
@@ -345,11 +346,23 @@ recordingsRouter.post(
       await rm(file.destination, { recursive: true, force: true }).catch(() => undefined);
       throw conflict('Seuls les enregistrements en échec peuvent être réimportés');
     }
-    await prisma.transcriptSegment.deleteMany({ where: { recordingId: rec.id } });
+    const last = await prisma.processingJob.findFirst({ where: { recordingId: rec.id, type: 'TRANSCRIBE' }, orderBy: { createdAt: 'desc' } });
+    const prev = (last?.result ?? {}) as { donePieces?: number; totalSec?: number; srcBytes?: number };
     const sourcePath = await adoptFile(rec.id, file);
+    // Même fichier que celui perdu (même durée et même taille) : on garde les morceaux déjà transcrits et on reprend à la suite.
+    // Sinon (autre fichier, ou aucune empreinte connue), on repart de zéro pour ne jamais mélanger deux sources.
+    let keep = 0;
+    if (prev.donePieces && prev.totalSec && prev.srcBytes && file.size === prev.srcBytes) {
+      const dur = await probeDuration(sourcePath).catch(() => 0);
+      if (Math.abs(dur - prev.totalSec) <= 1) keep = prev.donePieces;
+    }
+    if (!keep) await prisma.transcriptSegment.deleteMany({ where: { recordingId: rec.id } });
     await prisma.recording.update({ where: { id: rec.id }, data: { status: 'UPLOADED', metadata: {} } });
-    const job = await enqueue({ userId: req.user!.id, type: 'TRANSCRIBE', recordingId: rec.id, payload: { sourcePath, language: rec.language } });
-    res.status(202).json({ job });
+    const job = await prisma.processingJob.create({
+      data: { userId: req.user!.id, recordingId: rec.id, type: 'TRANSCRIBE', payload: { sourcePath, language: rec.language }, ...(keep ? { result: { donePieces: keep } } : {}) },
+    });
+    kick(); // la transcription repart d'elle-même, sans autre action de l'utilisateur
+    res.status(202).json({ job, resumed: keep > 0 });
   }),
 );
 

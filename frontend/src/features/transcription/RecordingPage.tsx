@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BookOpen, Download, FileText, GraduationCap, History, LayoutList, MessageSquare, Star, Trash2, ListChecks, Layers, ExternalLink, AlertTriangle } from 'lucide-react';
 import { api } from '../../services/api';
 import type { DocSummary, ExternalExport, Folder, Job, Recording } from '../../services/types';
-import { errMsg, fmtDate, fmtHour, fmtIn, useToast, fmtLength } from '../../hooks/core';
+import { errMsg, fmtDate, fmtDuration, fmtHour, fmtIn, useToast, fmtLength } from '../../hooks/core';
 import { Badge, Button, Input, Progress, Select, Skeleton, StatusBadge, Tabs } from '../../components/ui';
 import { useConfirm } from '../../components/Confirm';
 import { TranscriptTab } from './TranscriptTab';
@@ -83,7 +83,7 @@ export default function RecordingPage() {
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-sm text-muted">
           <span>{fmtDate(r.createdAt)}</span><span>{fmtLength(r)}</span><span>{r.source === 'DOCUMENT' && r.metadata.origin === 'notion' ? 'Page Notion' : SOURCE[r.source] ?? r.source}</span>
           {r.language && <span className="uppercase">{r.language}</span>}
-          <StatusBadge status={r.status} />
+          <StatusBadge status={r.status} awaitingFile={Boolean(r.metadata.needsReimport)} />
           {notion.map((e) => <a key={e.contentKind} href={e.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline"><ExternalLink className="size-3.5" />Ouvrir dans Notion ({e.contentKind})</a>)}
         </div>
       </header>
@@ -164,23 +164,38 @@ function FailedBanner({ r, onDone }: { r: Recording; onDone: () => void }) {
     try {
       const form = new FormData();
       form.append('file', file);
-      await api(`/recordings/${r.id}/reimport`, { form });
+      const res = await api<{ resumed?: boolean }>(`/recordings/${r.id}/reimport`, { form });
+      toast(res.resumed ? 'Fichier reconnu : la transcription reprend là où elle s’était arrêtée' : 'Fichier reçu : la transcription redémarre', 'ok');
       onDone();
     } catch (e) { toast(errMsg(e), 'error'); } finally { setBusy(false); }
   };
+  // Fichier temporaire perdu (redémarrage ou mise en veille du serveur) : l'enregistrement attend le fichier, il n'est pas définitivement perdu.
+  if (r.metadata.needsReimport) {
+    const kept = r.metadata.keptSec ?? 0;
+    return (
+      <div role="status" className="mb-5 flex gap-3 rounded-lg border border-warn/40 bg-warn/5 p-4 text-sm">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />
+        <div className="flex-1">
+          <p className="font-medium text-warn">En attente du fichier audio</p>
+          <p className="mt-1 text-muted">
+            Le fichier temporaire a disparu du serveur (redémarrage ou mise en veille). {kept > 0 ? `Les ${fmtDuration(kept)} déjà transcrites sont conservées. ` : ''}
+            Renvoyez le même fichier : la transcription reprend automatiquement{kept > 0 ? ' à la suite' : ''}, sans autre action.
+          </p>
+          <label className="mt-3 inline-block">
+            <input type="file" hidden onChange={(e) => e.target.files?.[0] && void reimport(e.target.files[0])} />
+            <span className={`inline-flex h-8 cursor-pointer items-center rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-sunken ${busy ? 'opacity-50' : ''}`}>Renvoyer le fichier audio</span>
+          </label>
+        </div>
+      </div>
+    );
+  }
   return (
     <div role="alert" className="mb-5 flex gap-3 rounded-lg border border-danger/40 bg-danger/5 p-4 text-sm">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" />
       <div className="flex-1">
-        <p className="font-medium text-danger">La transcription a échoué (échec définitif)</p>
+        <p className="font-medium text-danger">La transcription a échoué</p>
         <p className="mt-1 text-muted">{r.metadata.error ?? 'Erreur inconnue.'}</p>
-        {!r.metadata.needsReimport && <Button size="sm" className="mt-3" loading={busy} onClick={() => void retry()}>Relancer la transcription</Button>}
-        {r.metadata.needsReimport && (
-          <label className="mt-3 inline-block">
-            <input type="file" hidden onChange={(e) => e.target.files?.[0] && void reimport(e.target.files[0])} />
-            <span className={`inline-flex h-8 cursor-pointer items-center rounded-lg border border-line bg-surface px-2.5 text-[13px] font-medium hover:bg-sunken ${busy ? 'opacity-50' : ''}`}>Réimporter le fichier audio</span>
-          </label>
-        )}
+        <Button size="sm" className="mt-3" loading={busy} onClick={() => void retry()}>Relancer la transcription</Button>
       </div>
     </div>
   );

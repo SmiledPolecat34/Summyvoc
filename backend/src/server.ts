@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { provisionFirstAdmin } from './modules/auth/auth.js';
+import { startKeepAlive } from './modules/jobs/keepalive.js';
 import { startWorker, stopWorker } from './modules/jobs/queue.js';
 import { cleanupTmp } from './modules/recordings/recordings.js';
 import { logger, prisma } from './shared/core.js';
@@ -15,8 +16,11 @@ async function main() {
   // Expired sessions are purged hourly.
   const purge = setInterval(() => void prisma.session.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => undefined), 3600_000);
 
+  const stopKeepAlive = startKeepAlive();
+
   const shutdown = async () => {
     clearInterval(purge);
+    stopKeepAlive();
     server.close();
     await stopWorker();
     await prisma.$disconnect();

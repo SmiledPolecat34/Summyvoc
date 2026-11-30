@@ -136,9 +136,12 @@ async function execute(job: ProcessingJob) {
 
 async function onJobFailed(job: ProcessingJob, message: string, code?: string) {
   if ((job.type === 'TRANSCRIBE' || job.type === 'NOTION_IMPORT') && job.recordingId) {
+    const fileLost = code === 'FILE_LOST';
+    // Fichier perdu : ce n'est pas un échec définitif, l'enregistrement attend le fichier. Les segments déjà transcrits sont conservés.
+    const keptSec = fileLost ? (await prisma.transcriptSegment.aggregate({ where: { recordingId: job.recordingId }, _max: { endSec: true } }))._max.endSec ?? 0 : 0;
     await prisma.recording.update({
       where: { id: job.recordingId },
-      data: { status: 'FAILED', metadata: { error: message, needsReimport: code === 'FILE_LOST' } },
+      data: { status: 'FAILED', metadata: { error: message, needsReimport: fileLost, ...(keptSec > 0 ? { keptSec: Math.round(keptSec) } : {}) } },
     });
   }
 }
