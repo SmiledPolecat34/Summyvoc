@@ -34,7 +34,7 @@
     "pdfkit": "^0.17.2",
     "pino": "^10.1.0",
     "pino-http": "^11.0.0",
-    "prisma": "^6.19.0",
+    "prisma": "^7.10.1",
     "swagger-ui-express": "^5.0.1",
     "unpdf": "^2.2.3",
     "zod": "^4.1.12"
